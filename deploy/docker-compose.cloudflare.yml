@@ -1,0 +1,53 @@
+# =============================================================================
+# Sub2API + Cloudflare Tunnel（附加 Compose 文件）
+# =============================================================================
+# 与 docker-compose.local.yml 叠加使用，用 cloudflared 把本机 8080 暴露到公网，
+# 不需要公网 IP、不需要开 80/443、不需要自己配证书。
+#
+# 启动：
+#   docker compose -f docker-compose.local.yml -f docker-compose.cloudflare.yml up -d
+#
+# 前置条件（详见 CLOUDFLARE_TUNNEL_CN.md）：
+#   1. .env 里设置 BIND_HOST=127.0.0.1，避免 8080 直接暴露到公网
+#   2. .env 里设置 CLOUDFLARE_TUNNEL_TOKEN=<Zero Trust 控制台给出的 token>
+#   3. Zero Trust 控制台给隧道添加 Public Hostname：
+#        api.example.com  ->  http://sub2api:8080
+#
+# 说明：cloudflared 与应用同在 sub2api-network 内，目标主机名用服务名 sub2api。
+# =============================================================================
+
+services:
+  sub2api:
+    # 允许在 .env 里切换镜像，方便使用自建镜像（含本地定制功能）。
+    # 不设置时沿用 docker-compose.local.yml 的官方镜像。
+    image: ${SUB2API_IMAGE:-weishaw/sub2api:latest}
+    environment:
+      # cloudflared 位于固定子网 172.31.250.0/24，把该子网声明为可信代理，
+      # Gin 才会解析 cloudflared 写入的 X-Forwarded-For / X-Forwarded-Proto。
+      # 仅在后台关闭「API Key ACL 信任转发 IP」后，这条可信代理链才会成为权威来源。
+      - SERVER_TRUSTED_PROXIES=${SERVER_TRUSTED_PROXIES:-172.31.250.0/24}
+
+  cloudflared:
+    # 建议固定版本，避免 latest 自动升级带来意外行为：
+    #   image: cloudflare/cloudflared:2025.10.0
+    image: cloudflare/cloudflared:latest
+    container_name: sub2api-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN is required}
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      sub2api:
+        condition: service_healthy
+    networks:
+      - sub2api-network
+
+# 固定子网，让 SERVER_TRUSTED_PROXIES 可以用精确 CIDR 而不是放宽到整个 docker 网段。
+# 若 172.31.250.0/24 与本机已有网络冲突，改成其它私有网段并同步上面的环境变量。
+networks:
+  sub2api-network:
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
