@@ -8,7 +8,7 @@ import type { GroupPlatform } from '@/types'
  * 模型列表时兜底。
  */
 export const CODEX_PREFERRED_MODELS: Partial<Record<GroupPlatform, string>> = {
-  openai: 'gpt-5.5',
+  openai: 'gpt-6.1-sol',
   anthropic: 'claude-sonnet-4-6',
   gemini: 'gemini-2.5-pro',
   antigravity: 'claude-sonnet-4-6',
@@ -18,5 +18,5 @@ export const CODEX_PREFERRED_MODELS: Partial<Record<GroupPlatform, string>> = {
   deepseek: 'deepseek-v4-pro',
   minimax: 'MiniMax-M3',
   opencode_go: 'glm-5.3',
-  composite: 'gpt-5.5'
+  composite: 'gpt-6.1-sol'
 }

@@ -1,8 +1,9 @@
 import type { GroupPlatform } from '@/types'
 import { CODEX_PREFERRED_MODELS } from '@/constants/codexModelPreferences'
 import { getPlatformSpec } from '@/constants/platformCatalog'
+import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 
-export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-5.5'
+export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
 export type CcSwitchClientType = 'claude' | 'codex' | 'gemini' | 'grokbuild'
@@ -174,7 +175,7 @@ export function resolveCcSwitchImportConfig(
       }
     case 'openai':
       // 开启 Messages 调度的 openai 分组也能接 Claude Code；claude-* 模型名由
-      // 服务端映射，导入不带模型。Codex 则用分组真实模型（回落 gpt-5.5）。
+      // 服务端映射，导入不带模型。Codex 则用分组真实模型（回落 OPENAI_CC_SWITCH_CODEX_MODEL）。
       if (clientType === 'claude') {
         return {
           app: 'claude',
@@ -264,6 +265,24 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
         ['sonnetModel', config.model],
         ['opusModel', config.model])
     }
+  }
+
+  if (config.app === 'codex') {
+    // CC Switch's embedded-config import preserves provider auth and headers.
+    // It deliberately leaves global [features] settings to the user.
+    const codexConfig = `model_provider = "sub2api"
+model = ${JSON.stringify(config.model)}
+web_search = "live"
+
+[model_providers.sub2api]
+name = "Sub2API"
+base_url = ${JSON.stringify(config.endpoint)}
+wire_api = "responses"
+${buildCodexApiKeyAuthConfig(input.apiKey)}
+`
+    const payload = JSON.stringify({ config: codexConfig })
+    const bytes = new TextEncoder().encode(payload)
+    entries.push(['config', btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))])
   }
 
   return `ccswitch://v1/import?${new URLSearchParams(entries).toString()}`
