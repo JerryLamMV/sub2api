@@ -213,23 +213,25 @@
               <div class="flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.today') }}:</span>
                 <span
-                  v-if="usageLoading && !usageStats[row.id]"
+                  v-if="usageLoading"
                   data-test="usage-pending"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
-                <span v-else class="font-medium text-gray-900 dark:text-white">
-                  ${{ (usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4) }}
+                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
+                  ${{ usageStats[row.id].today_actual_cost.toFixed(4) }}
                 </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
               <div class="mt-0.5 flex items-center gap-1.5">
                 <span class="text-gray-500 dark:text-gray-400">{{ t('keys.total') }}:</span>
                 <span
-                  v-if="usageLoading && !usageStats[row.id]"
+                  v-if="usageLoading"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-gray-200 dark:bg-dark-600"
                 />
-                <span v-else class="font-medium text-gray-900 dark:text-white">
-                  ${{ (usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4) }}
+                <span v-else-if="usageStats[row.id]" class="font-medium text-gray-900 dark:text-white">
+                  ${{ usageStats[row.id].total_actual_cost.toFixed(4) }}
                 </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
               <!-- Quota progress (if quota is set) -->
               <div v-if="row.quota > 0" class="mt-1.5">
@@ -1089,9 +1091,9 @@
       @close="closeUseKeyModal"
     />
 
-    <!-- CCS Client Selection Dialog for Antigravity -->
+    <!-- CC Switch import options -->
     <BaseDialog
-      :show="showCcsClientSelect"
+      :show="pendingCcsRow !== null"
       :title="t('keys.ccsClientSelect.title')"
       width="narrow"
       @close="closeCcsClientSelect"
@@ -1099,60 +1101,61 @@
       <div class="space-y-4">
         <p class="text-sm text-gray-600 dark:text-gray-400">
           {{ t('keys.ccsClientSelect.description') }}
-	        </p>
-	        <div v-if="ccsModelSelectVisible" class="space-y-1.5">
-	          <label class="text-sm font-medium text-gray-700 dark:text-gray-300" for="ccs-model-select">
-	            {{ t('keys.ccsClientSelect.modelLabel') }}
-	          </label>
-	          <Select
-	            id="ccs-model-select"
-	            :model-value="ccsSelectedModel"
-	            :options="ccsModelSelectOptions"
-	            :disabled="ccsModelsLoading"
-	            @update:model-value="onCcsModelSelect"
-	          />
-	          <input
-	            v-if="ccsModelsFailed"
-	            v-model="ccsSelectedModel"
-	            type="text"
-	            class="input"
-	            :placeholder="t('keys.ccsClientSelect.modelManualPlaceholder')"
-	          />
-	          <p v-if="ccsModelsLoading" class="text-xs text-gray-500 dark:text-gray-400">
-	            {{ t('keys.ccsClientSelect.modelLoading') }}
-	          </p>
-	          <p v-else-if="ccsModelsFailed" class="text-xs text-amber-600 dark:text-amber-400">
-	            {{ t('keys.ccsClientSelect.modelFailed') }}
-	          </p>
-	        </div>
-	        <div class="flex items-center justify-between gap-3 rounded-xl border border-gray-200 px-4 py-3 dark:border-dark-600">
-	          <div class="min-w-0">
-	            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
-	              {{ t('keys.ccsClientSelect.usageQueryLabel') }}
-	            </span>
-	            <p class="text-xs text-gray-500 dark:text-gray-400">
-	              {{ t('keys.ccsClientSelect.usageQueryHint') }}
-	            </p>
-	          </div>
-	          <Toggle v-model="ccsUsageQueryEnabled" />
-	        </div>
-	        <div :class="ccsClientOptions.length >= 3 ? 'grid grid-cols-3 gap-3' : 'grid grid-cols-2 gap-3'">
-	          <button
-	            v-for="option in ccsClientOptions"
-	            :key="option.clientType"
-	            @click="handleCcsClientSelect(option.clientType)"
-	            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	          >
-	            <Icon :name="ccsClientLabels[option.clientType].icon" size="xl" class="text-gray-600 dark:text-gray-400" />
-	            <span class="font-medium text-gray-900 dark:text-white">{{
-	              ccsClientLabels[option.clientType].label
-	            }}</span>
-	            <span class="text-xs text-gray-500 dark:text-gray-400">{{
-	              ccsClientLabels[option.clientType].description
-	            }}</span>
-	          </button>
-	        </div>
-	      </div>
+        </p>
+        <div v-if="ccsModelSelectVisible" class="space-y-1.5">
+          <label class="text-sm font-medium text-gray-700 dark:text-gray-300" for="ccs-model-select">
+            {{ t('keys.ccsClientSelect.modelLabel') }}
+          </label>
+          <Select
+            id="ccs-model-select"
+            :model-value="ccsSelectedModel"
+            :options="ccsModelSelectOptions"
+            :disabled="ccsModelsLoading"
+            @update:model-value="onCcsModelSelect"
+          />
+          <input
+            v-if="ccsModelsFailed"
+            v-model="ccsSelectedModel"
+            type="text"
+            class="input"
+            :placeholder="t('keys.ccsClientSelect.modelManualPlaceholder')"
+          />
+          <p v-if="ccsModelsLoading" class="text-xs text-gray-500 dark:text-gray-400">
+            {{ t('keys.ccsClientSelect.modelLoading') }}
+          </p>
+          <p v-else-if="ccsModelsFailed" class="text-xs text-amber-600 dark:text-amber-400">
+            {{ t('keys.ccsClientSelect.modelFailed') }}
+          </p>
+        </div>
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-gray-200 px-4 py-3 dark:border-dark-600">
+          <div class="min-w-0">
+            <span class="text-sm font-medium text-gray-700 dark:text-gray-300">
+              {{ t('keys.ccsClientSelect.usageQueryLabel') }}
+            </span>
+            <p class="text-xs text-gray-500 dark:text-gray-400">
+              {{ t('keys.ccsClientSelect.usageQueryHint') }}
+            </p>
+          </div>
+          <Toggle v-model="ccsUsageQueryEnabled" />
+        </div>
+        <div :class="ccsClientOptions.length === 3 ? 'grid grid-cols-3 gap-3' : 'grid grid-cols-2 gap-3'">
+          <button
+            v-for="option in ccsClientOptions"
+            :key="option.clientType"
+            type="button"
+            @click="handleCcsClientSelect(option.clientType)"
+            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-gray-200 dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
+          >
+            <Icon :name="ccsClientLabels[option.clientType].icon" size="xl" class="text-gray-600 dark:text-gray-400" />
+            <span class="font-medium text-gray-900 dark:text-white">{{
+              ccsClientLabels[option.clientType].label
+            }}</span>
+            <span class="text-xs text-gray-500 dark:text-gray-400">{{
+              ccsClientLabels[option.clientType].description
+            }}</span>
+          </button>
+        </div>
+      </div>
       <template #footer>
         <div class="flex justify-end">
           <button @click="closeCcsClientSelect" class="btn btn-secondary">
@@ -1444,7 +1447,6 @@ const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
-const showCcsClientSelect = ref(false)
 const ccsClientOptions = ref<CcSwitchClientOption[]>([])
 const ccsUsageQueryEnabled = ref(false)
 const ccsModelOptions = ref<string[]>([])
@@ -1638,6 +1640,7 @@ const loadApiKeys = async () => {
   abortController = controller
   const { signal } = controller
   loading.value = true
+  usageStats.value = {}
   usageLoading.value = false
   try {
     // Build filters
@@ -2080,7 +2083,6 @@ const importToCcswitch = (row: ApiKey) => {
     pendingCcsRow.value = row
     ccsClientOptions.value = options
     resetCcsModelState()
-    showCcsClientSelect.value = true
     if (needsModel) {
       void loadCcsModels(row)
     }
@@ -2144,9 +2146,14 @@ const ccsClientLabels = computed<Record<CcSwitchClientType, { label: string; des
     description: t('keys.ccsClientSelect.claudeCodeDesc'),
     icon: 'terminal'
   },
-  codex: {
-    label: t('keys.ccsClientSelect.codexCli'),
-    description: t('keys.ccsClientSelect.codexCliDesc'),
+  'codex-http': {
+    label: t('keys.ccsClientSelect.codexHttp'),
+    description: t('keys.ccsClientSelect.codexHttpDesc'),
+    icon: 'terminal'
+  },
+  'codex-websocket': {
+    label: t('keys.ccsClientSelect.codexWebSocket'),
+    description: t('keys.ccsClientSelect.codexWebSocketDesc'),
     icon: 'terminal'
   },
   gemini: {
@@ -2196,19 +2203,15 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType, model?: s
 }
 
 const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
-  if (pendingCcsRow.value) {
-    executeCcsImport(
-      pendingCcsRow.value,
-      clientType,
-      ccsSelectedModel.value.trim() || undefined,
-      ccsUsageQueryEnabled.value
-    )
-  }
+  // 先取出模型与用量开关再关闭：closeCcsClientSelect 会重置这些状态。
+  const row = pendingCcsRow.value
+  const model = ccsSelectedModel.value.trim() || undefined
+  const usageEnabled = ccsUsageQueryEnabled.value
   closeCcsClientSelect()
+  if (row) executeCcsImport(row, clientType, model, usageEnabled)
 }
 
 const closeCcsClientSelect = () => {
-  showCcsClientSelect.value = false
   pendingCcsRow.value = null
   ccsClientOptions.value = []
   resetCcsModelState()

@@ -117,26 +117,26 @@ type WebSearchManagerBuilder func(cfg *WebSearchEmulationConfig, proxyURLs map[i
 
 // SettingService 系统设置服务
 type SettingService struct {
-	scopedAdminKeyRepo          ScopedAdminKeyRepository
-	settingRepo                 SettingRepository
-	defaultSubGroupReader       DefaultSubscriptionGroupReader
-	proxyRepo                   ProxyRepository // for resolving websearch provider proxy URLs
-	cfg                         *config.Config
-	onUpdate                    func() // Callback when settings are updated (for cache invalidation)
-	version                     string // Application version
-	webSearchManagerBuilder     WebSearchManagerBuilder
-	antigravityUAVersionCache   atomic.Value // *cachedAntigravityUserAgentVersion
-	antigravityUAVersionSF      singleflight.Group
-	openAICodexUACache          atomic.Value // *cachedOpenAICodexUserAgent
-	openAICodexUASF             singleflight.Group
-	openAICodexVersionCache     atomic.Value // *cachedOpenAICodexClientVersion
-	openAICodexVersionSF        singleflight.Group
-	claudeCodeVersionCache      atomic.Value // *cachedClaudeCodeClientVersion
-	claudeCodeVersionSF         singleflight.Group
+	scopedAdminKeyRepo        ScopedAdminKeyRepository
+	settingRepo               SettingRepository
+	defaultSubGroupReader     DefaultSubscriptionGroupReader
+	proxyRepo                 ProxyRepository // for resolving websearch provider proxy URLs
+	cfg                       *config.Config
+	onUpdate                  func() // Callback when settings are updated (for cache invalidation)
+	version                   string // Application version
+	webSearchManagerBuilder   WebSearchManagerBuilder
+	antigravityUAVersionCache atomic.Value // *cachedAntigravityUserAgentVersion
+	antigravityUAVersionSF    singleflight.Group
+	openAICodexUACache        atomic.Value // *cachedOpenAICodexUserAgent
+	openAICodexUASF           singleflight.Group
+	openAICodexVersionCache   atomic.Value // *cachedOpenAICodexClientVersion
+	openAICodexVersionSF      singleflight.Group
+	claudeCodeVersionCache    atomic.Value // *cachedClaudeCodeClientVersion
+	claudeCodeVersionSF       singleflight.Group
 	// workbuddyBaseURLCache 缓存管理端下发的 WorkBuddy 默认端点，
 	// 网关热路径（provider profile → Account.GetOpenAIBaseURL）无 ctx 读取。
-	workbuddyBaseURLCache atomic.Value // *cachedWorkbuddyBaseURL
-	workbuddyBaseURLSF    singleflight.Group
+	workbuddyBaseURLCache       atomic.Value // *cachedWorkbuddyBaseURL
+	workbuddyBaseURLSF          singleflight.Group
 	codexRestrictionPolicyCache atomic.Value // *cachedCodexRestrictionPolicy
 	codexRestrictionPolicySF    singleflight.Group
 

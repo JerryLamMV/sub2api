@@ -18,5 +18,6 @@ export const CODEX_PREFERRED_MODELS: Partial<Record<GroupPlatform, string>> = {
   deepseek: 'deepseek-v4-pro',
   minimax: 'MiniMax-M3',
   opencode_go: 'glm-5.3',
+  ollama_cloud: 'gpt-oss:120b',
   composite: 'gpt-6.1-sol'
 }

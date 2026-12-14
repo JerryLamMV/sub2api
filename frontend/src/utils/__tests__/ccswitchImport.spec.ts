@@ -43,7 +43,7 @@ describe('ccswitchImport utils', () => {
         ...baseInput,
         baseUrl,
         platform: 'openai',
-        clientType: 'codex'
+        clientType: 'codex-http'
       })
     )
 
@@ -58,10 +58,23 @@ describe('ccswitchImport utils', () => {
     expect(payload.config).toContain(`model = "${OPENAI_CC_SWITCH_CODEX_MODEL}"`)
     expect(payload.config.split('[model_providers.')[0]).toContain('web_search = "live"')
     expect(payload.config).toContain('requires_openai_auth = false')
+    expect(payload.config).toContain('supports_websockets = false')
     expect(payload.config).toContain('experimental_bearer_token = "sk-test"')
     expect(payload.config).toContain('"x-openai-actor-authorization" = "local-image-extension"')
     // Global feature choices are preserved by CC Switch, not imported per provider.
     expect(payload.config).not.toContain('[features]')
+  })
+
+  it('writes supports_websockets for the selected Codex transport', () => {
+    const configFor = (clientType: 'codex-http' | 'codex-websocket') => {
+      const params = paramsFromDeeplink(
+        buildCcSwitchImportDeeplink({ ...baseInput, platform: 'openai', clientType })
+      )
+      return (JSON.parse(atob(params.get('config') || '')) as { config: string }).config
+    }
+
+    expect(configFor('codex-http')).toContain('supports_websockets = false')
+    expect(configFor('codex-websocket')).toContain('supports_websockets = true')
   })
 
   it('encodes embedded Codex configuration as UTF-8 and escapes TOML strings', () => {
@@ -71,7 +84,7 @@ describe('ccswitchImport utils', () => {
       apiKey,
       baseUrl: 'https://example.com/网关',
       platform: 'openai',
-      clientType: 'codex'
+      clientType: 'codex-http'
     }))
     const bytes = Uint8Array.from(atob(params.get('config') || ''), (char) => char.charCodeAt(0))
     const payload = JSON.parse(new TextDecoder().decode(bytes)) as { config: string }
@@ -153,13 +166,15 @@ describe('ccswitchImport utils', () => {
     'opencode_go',
     'command_code',
     'cline',
+    'workbuddy',
+    'ollama_cloud',
     'composite'
   ] as GroupPlatform[])('imports %s groups into the Codex app with the group model', (platform) => {
     const params = paramsFromDeeplink(
       buildCcSwitchImportDeeplink({
         ...baseInput,
         platform,
-        clientType: 'codex',
+        clientType: 'codex-http',
         model: 'cn:deepseek-v4.1-flash'
       })
     )
@@ -204,7 +219,7 @@ describe('ccswitchImport utils', () => {
   })
 
   it('omits the model parameter for CN codex imports without a known model', () => {
-    expect(resolveCcSwitchImportConfig('deepseek', 'codex', 'https://api.example.com').model)
+    expect(resolveCcSwitchImportConfig('deepseek', 'codex-http', 'https://api.example.com').model)
       .toBeUndefined()
   })
 
@@ -231,7 +246,7 @@ describe('ccswitchImport utils', () => {
         buildCcSwitchImportDeeplink({
           ...baseInput,
           platform: 'openai',
-          clientType: 'codex',
+          clientType: 'codex-http',
           model: 'gpt-5.6-sol'
         })
       )
@@ -245,7 +260,7 @@ describe('ccswitchImport utils', () => {
         buildCcSwitchImportDeeplink({
           ...baseInput,
           platform: 'gemini',
-          clientType: 'codex',
+          clientType: 'codex-http',
           model: 'gemini-2.5-pro'
         })
       )
@@ -256,7 +271,7 @@ describe('ccswitchImport utils', () => {
     })
 
     it('falls back to the platform default model for gemini codex imports', () => {
-      expect(resolveCcSwitchImportConfig('gemini', 'codex', 'https://api.example.com').model)
+      expect(resolveCcSwitchImportConfig('gemini', 'codex-http', 'https://api.example.com').model)
         .toBe('gemini-2.5-pro')
     })
   })
@@ -311,40 +326,44 @@ describe('ccswitchImport utils', () => {
 describe('CC Switch client options', () => {
   it('offers codex and claude for CN provider platforms', () => {
     expect(listCcSwitchClientOptions('deepseek').map(option => option.clientType))
-      .toEqual(['codex', 'claude'])
+      .toEqual(['codex-http', 'codex-websocket', 'claude'])
     expect(listCcSwitchClientOptions('kimi').map(option => option.clientType))
-      .toEqual(['codex', 'claude'])
+      .toEqual(['codex-http', 'codex-websocket', 'claude'])
   })
 
   it('offers codex, claude and gemini for composite groups', () => {
     expect(listCcSwitchClientOptions('composite').map(option => option.clientType))
-      .toEqual(['codex', 'claude', 'gemini'])
+      .toEqual(['codex-http', 'codex-websocket', 'claude', 'gemini'])
   })
 
   it('keeps single-client platforms direct', () => {
     expect(listCcSwitchClientOptions('anthropic').map(option => option.clientType)).toEqual(['claude'])
-    expect(listCcSwitchClientOptions('openai').map(option => option.clientType)).toEqual(['codex'])
     expect(listCcSwitchClientOptions('grok').map(option => option.clientType)).toEqual(['grokbuild'])
     expect(listCcSwitchClientOptions('antigravity').map(option => option.clientType))
       .toEqual(['claude', 'gemini'])
   })
 
+  it('offers HTTP and WebSocket transports for openai groups', () => {
+    expect(listCcSwitchClientOptions('openai').map(option => option.clientType))
+      .toEqual(['codex-http', 'codex-websocket'])
+  })
+
   it('offers gemini and codex for gemini groups', () => {
     expect(listCcSwitchClientOptions('gemini').map(option => option.clientType))
-      .toEqual(['gemini', 'codex'])
+      .toEqual(['gemini', 'codex-http', 'codex-websocket'])
   })
 
   it('adds claude code for openai groups with messages dispatch enabled', () => {
     expect(listCcSwitchClientOptions('openai', { allowMessagesDispatch: true }).map(option => option.clientType))
-      .toEqual(['codex', 'claude'])
+      .toEqual(['codex-http', 'codex-websocket', 'claude'])
   })
 
   it('only clients that need a real group model report it', () => {
-    expect(ccSwitchImportNeedsModel('deepseek', 'codex')).toBe(true)
+    expect(ccSwitchImportNeedsModel('deepseek', 'codex-http')).toBe(true)
     expect(ccSwitchImportNeedsModel('composite', 'claude')).toBe(true)
-    expect(ccSwitchImportNeedsModel('openai', 'codex')).toBe(true)
+    expect(ccSwitchImportNeedsModel('openai', 'codex-http')).toBe(true)
     expect(ccSwitchImportNeedsModel('openai', 'claude')).toBe(false)
-    expect(ccSwitchImportNeedsModel('gemini', 'codex')).toBe(true)
+    expect(ccSwitchImportNeedsModel('gemini', 'codex-http')).toBe(true)
     expect(ccSwitchImportNeedsModel('anthropic', 'claude')).toBe(false)
     expect(ccSwitchImportNeedsModel('gemini', 'gemini')).toBe(false)
   })

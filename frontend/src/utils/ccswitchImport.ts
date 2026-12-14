@@ -6,7 +6,7 @@ import { buildCodexApiKeyAuthConfig } from '@/utils/codexAuthConfig'
 export const OPENAI_CC_SWITCH_CODEX_MODEL = 'gpt-6.1-sol'
 export const GROK_CC_SWITCH_MODEL = 'grok-4.5'
 
-export type CcSwitchClientType = 'claude' | 'codex' | 'gemini' | 'grokbuild'
+export type CcSwitchClientType = 'claude' | 'gemini' | 'codex-http' | 'codex-websocket' | 'grokbuild'
 
 export interface CcSwitchImportConfig {
   app: string
@@ -89,6 +89,17 @@ export interface CcSwitchClientOptionsInput {
   allowMessagesDispatch?: boolean
 }
 
+/** Codex 的两种传输方式（HTTP 流式 / WebSocket）共用同一套导入逻辑，只有写入
+ * 配置的 supports_websockets 不同；界面把它们列成两张相邻的卡片。 */
+function isCodexClientType(clientType: CcSwitchClientType): boolean {
+  return clientType === 'codex-http' || clientType === 'codex-websocket'
+}
+
+const CODEX_CLIENT_OPTIONS: CcSwitchClientOption[] = [
+  { clientType: 'codex-http', app: 'codex' },
+  { clientType: 'codex-websocket', app: 'codex' }
+]
+
 /** 平台可导入的 CC Switch 客户端列表；多于一个或需要挑模型时由用户选择。 */
 export function listCcSwitchClientOptions(
   platform: GroupPlatform | undefined | null,
@@ -97,18 +108,12 @@ export function listCcSwitchClientOptions(
   switch (platform || 'anthropic') {
     case 'openai':
       return input.allowMessagesDispatch
-        ? [
-            { clientType: 'codex', app: 'codex' },
-            { clientType: 'claude', app: 'claude' }
-          ]
-        : [{ clientType: 'codex', app: 'codex' }]
+        ? [...CODEX_CLIENT_OPTIONS, { clientType: 'claude', app: 'claude' }]
+        : [...CODEX_CLIENT_OPTIONS]
     case 'grok':
       return [{ clientType: 'grokbuild', app: 'grokbuild' }]
     case 'gemini':
-      return [
-        { clientType: 'gemini', app: 'gemini' },
-        { clientType: 'codex', app: 'codex' }
-      ]
+      return [{ clientType: 'gemini', app: 'gemini' }, ...CODEX_CLIENT_OPTIONS]
     case 'antigravity':
       return [
         { clientType: 'claude', app: 'claude' },
@@ -116,16 +121,13 @@ export function listCcSwitchClientOptions(
       ]
     case 'composite':
       return [
-        { clientType: 'codex', app: 'codex' },
+        ...CODEX_CLIENT_OPTIONS,
         { clientType: 'claude', app: 'claude' },
         { clientType: 'gemini', app: 'gemini' }
       ]
     default:
       if (usesRoutedOpenAIGateway(platform)) {
-        return [
-          { clientType: 'codex', app: 'codex' },
-          { clientType: 'claude', app: 'claude' }
-        ]
+        return [...CODEX_CLIENT_OPTIONS, { clientType: 'claude', app: 'claude' }]
       }
       return [{ clientType: 'claude', app: 'claude' }]
   }
@@ -137,9 +139,9 @@ export function ccSwitchImportNeedsModel(
   platform: GroupPlatform | undefined | null,
   clientType: CcSwitchClientType
 ): boolean {
-  if (clientType !== 'claude' && clientType !== 'codex') return false
+  if (clientType !== 'claude' && !isCodexClientType(clientType)) return false
   if (usesRoutedOpenAIGateway(platform)) return true
-  if (clientType !== 'codex') return false
+  if (!isCodexClientType(clientType)) return false
   return platform === 'openai' || platform === 'gemini'
 }
 
@@ -191,7 +193,7 @@ export function resolveCcSwitchImportConfig(
       }
     case 'gemini':
       // Gemini 分组走网关的 Responses 桥也能接 Codex，模型用分组真实模型。
-      if (clientType === 'codex') {
+      if (isCodexClientType(clientType)) {
         return {
           app: 'codex',
           endpoint: withoutTrailingSlashes(baseUrl),
@@ -221,7 +223,7 @@ export function resolveCcSwitchImportConfig(
 
   // 国产厂商与复合分组：Codex 走 OpenAI Responses；Claude Code 走 sub2api 的
   // Anthropic 兼容层，两者都必须携带分组真实模型名，否则首个请求即 404。
-  if (clientType === 'codex') {
+  if (isCodexClientType(clientType)) {
     return {
       app: 'codex',
       endpoint: withoutTrailingSlashes(baseUrl),
@@ -270,6 +272,9 @@ export function buildCcSwitchImportDeeplink(input: CcSwitchImportDeeplinkInput):
   if (config.app === 'codex') {
     // CC Switch's embedded-config import preserves provider auth and headers.
     // It deliberately leaves global [features] settings to the user.
+    const transport = input.clientType === 'codex-http' || input.clientType === 'codex-websocket'
+      ? `supports_websockets = ${input.clientType === 'codex-websocket'}\n`
+      : ''
     const codexConfig = `model_provider = "sub2api"
 model = ${JSON.stringify(config.model)}
 web_search = "live"
@@ -278,7 +283,7 @@ web_search = "live"
 name = "Sub2API"
 base_url = ${JSON.stringify(config.endpoint)}
 wire_api = "responses"
-${buildCodexApiKeyAuthConfig(input.apiKey)}
+${transport}${buildCodexApiKeyAuthConfig(input.apiKey)}
 `
     const payload = JSON.stringify({ config: codexConfig })
     const bytes = new TextEncoder().encode(payload)
