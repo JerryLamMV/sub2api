@@ -3,6 +3,7 @@ import { computed, nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ImageStudioView from '../ImageStudioView.vue'
 import Select from '@/components/common/Select.vue'
+import type { SelectOption } from '@/components/common/Select.vue'
 import {
   fetchActiveApiKeys,
   fetchGatewayModels,
@@ -79,7 +80,7 @@ function mountPage(): VueWrapper {
   return wrapper
 }
 
-function usableOpenaiKey(): ApiKey {
+function usableOpenaiKey(overrides: Partial<Pick<ApiKey, 'id' | 'key' | 'name'>> = {}): ApiKey {
   return {
     id: 1,
     user_id: 1,
@@ -87,8 +88,19 @@ function usableOpenaiKey(): ApiKey {
     name: 'Key A',
     group_id: 11,
     status: 'active',
-    group: { name: 'OpenAI 组', platform: 'openai', allow_image_generation: true }
+    group: { name: 'OpenAI 组', platform: 'openai', allow_image_generation: true },
+    ...overrides
   } as ApiKey
+}
+
+type DeferredModels = { promise: Promise<string[]>; resolve: (value: string[]) => void }
+
+function deferredModels(): DeferredModels {
+  let resolve!: (value: string[]) => void
+  const promise = new Promise<string[]>((res) => {
+    resolve = res
+  })
+  return { promise, resolve }
 }
 
 type PostResult = { status: number; bodyText: string; contentType: string | null }
@@ -178,6 +190,45 @@ describe('ImageStudioView generation flow', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0]!.attributes('data-status')).toBe('done')
     expect(cards[0]!.get('img').attributes('src')).toBe('blob:mock')
+  })
+
+  it('切换 Key 后旧 Key 的模型响应被丢弃：模型列表与默认模型不被覆盖', async () => {
+    fetchActiveApiKeysMock.mockResolvedValue([
+      usableOpenaiKey({ id: 1, key: 'sk-a', name: 'Key A' }),
+      usableOpenaiKey({ id: 2, key: 'sk-b', name: 'Key B' })
+    ])
+    // 第一次（Key A，后将过期）与第二次（Key B，当前）请求各挂一个手动 deferred
+    const stale = deferredModels()
+    const current = deferredModels()
+    const queue: DeferredModels[] = [stale, current]
+    fetchGatewayModelsMock.mockImplementation(() => queue.shift()!.promise)
+
+    const wrapper = mountPage()
+    await flushPromises()
+    await nextTick()
+
+    // 切换到 Key B（Key A 的请求仍在途）
+    const keySelect = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props('id') === 'studio-key-select')
+    await keySelect!.vm.$emit('update:modelValue', 2)
+    await flushPromises()
+
+    // 当前 Key B 的响应先到，随后过期的 Key A 响应才到
+    current.resolve(['gpt-image-2'])
+    await flushPromises()
+    stale.resolve(['dall-e-3'])
+    await flushPromises()
+
+    const modelSelect = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props('id') === 'studio-model-select')
+    const options = modelSelect!.props('options') as SelectOption[]
+    expect(options.map((option) => option.value)).toEqual(['gpt-image-2'])
+    expect(modelSelect!.props('modelValue')).toBe('gpt-image-2')
+    // 没有过期默认模型被写进 localStorage
+    expect(localStorage.getItem('imagestudio.model.2')).toBe('gpt-image-2')
+    expect(localStorage.getItem('imagestudio.model.1')).toBeNull()
   })
 
   it('心跳 200 失败：卡片失败态并显示响应体里的错误信息', async () => {
