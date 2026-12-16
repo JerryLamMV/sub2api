@@ -52,7 +52,16 @@ async function gatewayFetch(path: string, apiKey: string, init: RequestInit = {}
     throw new ImageStudioGatewayError(message, 0)
   }
   if (!response.ok) {
-    const bodyText = await response.text()
+    let bodyText: string
+    try {
+      bodyText = await response.text()
+    } catch (err) {
+      // 读错误响应体本身的网络错误也要收敛成 ImageStudioGatewayError；中止照旧原样抛出。
+      if ((err as { name?: string })?.name === 'AbortError') {
+        throw err
+      }
+      throw new ImageStudioGatewayError('HTTP ' + response.status, response.status)
+    }
     throw new ImageStudioGatewayError(extractErrorMessage(bodyText, response.status), response.status)
   }
   return response

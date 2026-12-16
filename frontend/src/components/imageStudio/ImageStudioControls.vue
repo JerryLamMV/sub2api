@@ -148,7 +148,9 @@ const KEY_BLOCK_REASON_KEYS: Record<ImageStudioKeyBlockReason, string> = {
 const keyOptions = computed<SelectOption[]>(() =>
   props.keys.map((key) => {
     const reason = getImageStudioKeyBlockReason(key)
-    const baseLabel = `${key.name} · ${key.group?.name ?? key.group_id}`
+    // 分组名与 group_id 都缺失时省略「·」分隔段，避免渲染出字面量 null
+    const groupLabel = key.group?.name || key.group_id
+    const baseLabel = groupLabel ? `${key.name} · ${groupLabel}` : key.name
     if (reason === null) {
       return { value: key.id, label: baseLabel, disabled: false }
     }

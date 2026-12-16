@@ -254,5 +254,21 @@ describe('image studio gateway client', () => {
       expect(emptyError.status).toBe(500)
       expect(emptyError.message).toBe('HTTP 500')
     })
+
+    it('still throws ImageStudioGatewayError when reading the error body itself fails', async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 502,
+        text: async () => {
+          throw new TypeError('boom')
+        }
+      })
+
+      const error = await fetchGatewayModels('sk-test').catch((caught) => caught)
+
+      expect(error).toBeInstanceOf(ImageStudioGatewayError)
+      expect(error.status).toBe(502)
+      expect(error.message).toBe('HTTP 502')
+    })
   })
 })
