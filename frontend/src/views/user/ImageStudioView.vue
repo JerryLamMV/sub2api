@@ -173,6 +173,8 @@ const running = ref(false)
 const elapsedSeconds = ref(0)
 let inFlightController: AbortController | null = null
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
+// 模型列表请求序号：只有最新一次请求的结果才允许生效（卸载时递增以丢弃在途结果）
+let loadModelsSeq = 0
 
 // 面板模式只接受 side/bottom，其余回退 side
 function readPanelMode(): 'side' | 'bottom' {
@@ -225,21 +227,29 @@ async function loadKeys(): Promise<void> {
 async function loadModels(): Promise<void> {
   const key = selectedKey.value
   if (!key) return
+  // 序号守卫：Key 快速切换时，旧 Key 的响应可能晚到，只有最新一次请求的结果允许生效
+  const seq = ++loadModelsSeq
+  const keyId = key.id
   loadingModels.value = true
+  let fetched: string[] = []
+  let failed = false
   try {
-    const fetched = await fetchGatewayModels(key.key)
-    models.value = Array.isArray(fetched) ? fetched : []
+    const result = await fetchGatewayModels(key.key)
+    fetched = Array.isArray(result) ? result : []
   } catch {
+    failed = true
+  }
+  // 结果已过期（期间又切换了 Key / 发起了新请求 / 组件已卸载）：整体丢弃
+  if (seq !== loadModelsSeq || selectedKeyId.value !== keyId) return
+  loadingModels.value = false
+  if (failed) {
     models.value = []
     appStore.showError(t('imageStudio.model.loadFailed'))
-  } finally {
-    loadingModels.value = false
+  } else {
+    models.value = fetched
   }
   // 默认模型：优先恢复该 Key 上次的模型（须在列表内），否则取第一个识别出的生图模型
-  const stored =
-    selectedKeyId.value !== null
-      ? localStorage.getItem(modelStorageKey(selectedKeyId.value))
-      : null
+  const stored = localStorage.getItem(modelStorageKey(keyId))
   const recognized = filterImageModels(models.value, false)
   const fallback = recognized[0] ?? models.value[0] ?? ''
   const nextModel = stored !== null && models.value.includes(stored) ? stored : fallback
@@ -538,6 +548,8 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  // 丢弃仍在途的模型列表结果
+  loadModelsSeq += 1
   inFlightController?.abort()
   inFlightController = null
   if (elapsedTimer !== null) {
