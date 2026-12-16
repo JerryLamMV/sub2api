@@ -162,9 +162,15 @@ const keyOptions = computed<SelectOption[]>(() =>
   })
 )
 
-const modelOptions = computed<SelectOption[]>(() =>
-  filterImageModels(props.models, showAll.value).map((id) => ({ value: id, label: id }))
-)
+const modelOptions = computed<SelectOption[]>(() => {
+  const options = filterImageModels(props.models, showAll.value).map((id) => ({ value: id, label: id }))
+  // 复用/重试带回的模型可能不在当前 Key 的目录里：补进选项，让用户看到将要发送的模型而不是 placeholder
+  const current = draft.value.model
+  if (current && !options.some((option) => option.value === current)) {
+    options.unshift({ value: current, label: current })
+  }
+  return options
+})
 
 // 有模型列表但没识别出生图模型时提示打开「显示全部」
 const showModelEmptyHint = computed(

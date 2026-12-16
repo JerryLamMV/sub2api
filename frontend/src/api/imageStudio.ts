@@ -33,6 +33,19 @@ function extractErrorMessage(bodyText: string, status: number): string {
   return bodyText.trim().slice(0, 300) || 'HTTP ' + status
 }
 
+// 2xx 响应体的读取失败与连接失败同一口径：收敛成 ImageStudioGatewayError(message, 0)；中止照旧原样抛出。
+async function readSuccessBody(response: Response): Promise<string> {
+  try {
+    return await response.text()
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw err
+    }
+    const message = err instanceof Error && err.message ? err.message : String(err)
+    throw new ImageStudioGatewayError(message, 0)
+  }
+}
+
 async function gatewayFetch(path: string, apiKey: string, init: RequestInit = {}): Promise<Response> {
   let response: Response
   try {
@@ -101,7 +114,7 @@ export async function fetchActiveApiKeys(signal?: AbortSignal): Promise<ApiKey[]
  */
 export async function fetchGatewayModels(apiKey: string, signal?: AbortSignal): Promise<string[]> {
   const response = await gatewayFetch('/v1/models', apiKey, { signal })
-  const bodyText = await response.text()
+  const bodyText = await readSuccessBody(response)
   let body: unknown = null
   try {
     body = JSON.parse(bodyText)
@@ -128,7 +141,7 @@ export async function postImageGeneration(
   })
   return {
     status: response.status,
-    bodyText: await response.text(),
+    bodyText: await readSuccessBody(response),
     contentType: response.headers.get('content-type')
   }
 }

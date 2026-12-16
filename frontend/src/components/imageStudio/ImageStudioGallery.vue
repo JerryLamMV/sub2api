@@ -226,9 +226,10 @@ function deleteSelected(): void {
               {{ t('imageStudio.gallery.expiresRisk') }}
             </span>
 
-            <!-- 悬停操作层 -->
+            <!-- 操作层：窄屏/触屏常显，lg 起改为 hover 或键盘聚焦时显示 -->
             <div
-              class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/50 opacity-0 transition-opacity group-hover:opacity-100"
+              data-testid="studio-card-actions"
+              class="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-black/50 opacity-100 transition-opacity lg:opacity-0 lg:group-hover:opacity-100 lg:group-focus-within:opacity-100"
             >
               <button
                 type="button"

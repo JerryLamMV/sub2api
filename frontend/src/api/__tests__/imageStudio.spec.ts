@@ -270,5 +270,63 @@ describe('image studio gateway client', () => {
       expect(error.status).toBe(502)
       expect(error.message).toBe('HTTP 502')
     })
+
+    it('wraps a 2xx body read failure in fetchGatewayModels as ImageStudioGatewayError with status 0', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new TypeError('Failed to fetch')
+        },
+        headers: { get: () => null }
+      })
+
+      const error = await fetchGatewayModels('sk-test').catch((caught) => caught)
+
+      expect(error).toBeInstanceOf(ImageStudioGatewayError)
+      expect(error.status).toBe(0)
+      expect(error.message).toBe('Failed to fetch')
+    })
+
+    it('wraps a 2xx body read failure in postImageGeneration as ImageStudioGatewayError with status 0', async () => {
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new TypeError('Failed to fetch')
+        },
+        headers: { get: () => null }
+      })
+
+      const error = await postImageGeneration(
+        'sk-test',
+        { model: 'gpt-image-2' },
+        new AbortController().signal
+      ).catch((caught) => caught)
+
+      expect(error).toBeInstanceOf(ImageStudioGatewayError)
+      expect(error.status).toBe(0)
+      expect(error.message).toBe('Failed to fetch')
+    })
+
+    it('rethrows an AbortError raised while reading a 2xx body untouched', async () => {
+      const abortError = Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })
+      const abortedResponse = {
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw abortError
+        },
+        headers: { get: () => null }
+      }
+
+      fetchMock.mockResolvedValue(abortedResponse)
+      await expect(fetchGatewayModels('sk-test')).rejects.toBe(abortError)
+
+      fetchMock.mockResolvedValue(abortedResponse)
+      await expect(
+        postImageGeneration('sk-test', {}, new AbortController().signal)
+      ).rejects.toBe(abortError)
+    })
   })
 })

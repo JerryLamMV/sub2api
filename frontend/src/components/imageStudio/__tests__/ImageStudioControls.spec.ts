@@ -160,6 +160,35 @@ describe('ImageStudioControls', () => {
     ])
   })
 
+  it('draft.model 不在当前目录时补进选项最前面，避免回退 placeholder', () => {
+    const { wrapper } = mountControls({
+      models: ['gpt-image-2', 'gpt-6.2-sol', 'flux-pro'],
+      draft: { model: 'old-model-from-other-key' },
+      showAll: false
+    })
+
+    const modelSelect = findSelect(wrapper, 'studio-model-select')
+    const options = modelSelect.props('options') as SelectOption[]
+    expect(options.map((option) => option.value)).toEqual([
+      'old-model-from-other-key',
+      'gpt-image-2',
+      'flux-pro'
+    ])
+    // 当前值能匹配到选项，Select 不会显示 placeholder
+    expect(modelSelect.props('modelValue')).toBe('old-model-from-other-key')
+  })
+
+  it('draft.model 已在目录里时不重复添加', () => {
+    const { wrapper } = mountControls({
+      models: ['gpt-image-2', 'flux-pro'],
+      draft: { model: 'gpt-image-2' },
+      showAll: false
+    })
+
+    const options = findSelect(wrapper, 'studio-model-select').props('options') as SelectOption[]
+    expect(options.map((option) => option.value)).toEqual(['gpt-image-2', 'flux-pro'])
+  })
+
   it('没识别出生图模型时显示 model.empty 提示', () => {
     const { wrapper } = mountControls({ models: ['gpt-6.2-sol'], showAll: false })
     expect(wrapper.text()).toContain('imageStudio.model.empty')

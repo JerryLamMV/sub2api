@@ -25,10 +25,11 @@ vi.mock('@/api/imageStudio', async () => {
     postImageGeneration: vi.fn()
   }
 })
+const { showError } = vi.hoisted(() => ({ showError: vi.fn() }))
 vi.mock('@/stores', () => ({
   useAppStore: () => ({
     showSuccess: vi.fn(),
-    showError: vi.fn(),
+    showError,
     showInfo: vi.fn(),
     showWarning: vi.fn()
   })
@@ -67,6 +68,7 @@ function geminiKey(): ApiKey {
 
 beforeEach(() => {
   fetchActiveApiKeysMock.mockReset()
+  showError.mockClear()
 })
 
 afterEach(() => {
@@ -111,5 +113,20 @@ describe('ImageStudioView key access gating', () => {
       .find((button) => button.text().includes('imageStudio.actions.generate'))
     expect(generateButton).toBeDefined()
     expect(wrapper.text()).not.toContain('imageStudio.emptyKeys.title')
+  })
+
+  it('shows a generic error toast but keeps the empty state when loading keys fails', async () => {
+    fetchActiveApiKeysMock.mockRejectedValue(new Error('network down'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 加载失败与「真的没有 Key」区分开：提示一次错误，但空状态照常渲染
+    expect(showError).toHaveBeenCalledTimes(1)
+    expect(showError).toHaveBeenCalledWith('imageStudio.errors.generic')
+    expect(wrapper.text()).toContain('imageStudio.emptyKeys.title')
+    expect(wrapper.text()).toContain('imageStudio.emptyKeys.description')
+    const link = wrapper.find('a')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('to')).toBe('/keys')
   })
 })
