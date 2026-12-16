@@ -49,8 +49,9 @@ describe('GPT_IMAGE_SIZE_TABLE', () => {
       sizeTiers.forEach((tier) => {
         const size = GPT_IMAGE_SIZE_TABLE[aspect][tier]
         if (size === null) return
-        // 1) 必须出现在 cases 中；2) 计算档位等于所在列档位
+        // 1) 必须出现在 cases 中；2) cases 里标注的档位等于所在列档位；3) 计算档位也等于所在列档位
         expect(caseTiers.has(size)).toBe(true)
+        expect(caseTiers.get(size)).toBe(tier)
         expect(backendTier(size)).toBe(tier)
       })
     })
