@@ -87,10 +87,14 @@ describe('image studio gateway client', () => {
 
       expect(result).toEqual([k1, k2])
       const filters = { status: 'active', sort_by: 'created_at', sort_order: 'desc' }
-      expect(list.mock.calls).toEqual([
-        [1, 100, filters, { signal: controller.signal }],
-        [2, 100, filters, { signal: controller.signal }]
+      expect(list).toHaveBeenCalledTimes(2)
+      expect(list.mock.calls.map((call) => call.slice(0, 3))).toEqual([
+        [1, 100, filters],
+        [2, 100, filters]
       ])
+      // signal 必须是同一个实例透传，而不是结构相等
+      expect(list.mock.calls[0][3].signal).toBe(controller.signal)
+      expect(list.mock.calls[1][3].signal).toBe(controller.signal)
     })
 
     it('stops after the first page when pages is missing to avoid looping forever', async () => {
@@ -110,6 +114,13 @@ describe('image studio gateway client', () => {
 
       expect(result).toEqual([])
       expect(list).toHaveBeenCalledTimes(1)
+    })
+
+    it('propagates the original keysAPI.list error without wrapping', async () => {
+      const originalError = new Error('request failed with status 500')
+      list.mockRejectedValue(originalError)
+
+      await expect(fetchActiveApiKeys()).rejects.toBe(originalError)
     })
   })
 

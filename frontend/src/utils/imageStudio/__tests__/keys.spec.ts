@@ -29,6 +29,12 @@ describe('getImageStudioKeyBlockReason', () => {
     expect(getImageStudioKeyBlockReason(key)).toBe('image_disabled')
   })
 
+  it('reports image_disabled when the group object carries no flags at all', () => {
+    // 固定当前行为：allow_image_generation !== true 即视为未开启
+    const key = { status: 'active', group: {} } as ApiKey
+    expect(getImageStudioKeyBlockReason(key)).toBe('image_disabled')
+  })
+
   it('reports platform_unsupported for platforms outside the studio list', () => {
     const key = {
       status: 'active',

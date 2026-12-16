@@ -73,6 +73,21 @@ describe('parseImageGenerationResponse', () => {
     })
   })
 
+  it('keeps only the usable entries of a mixed array, in order', () => {
+    const result = parseImageGenerationResponse({
+      status: 200,
+      bodyText:
+        '{"data":[{"b64_json":"aGk="},{"url":"data:image/jpeg;base64,AAAA"},{"url":"ftp://x"},{"size":"2048x1152"}]}'
+    })
+    expect(result).toEqual({
+      ok: true,
+      images: [
+        { source: 'b64', src: 'data:image/png;base64,aGk=', actualSize: null },
+        { source: 'data-url', src: 'data:image/jpeg;base64,AAAA', actualSize: null }
+      ]
+    })
+  })
+
   it('reports non-2xx plain text bodies as gateway errors', () => {
     const result = parseImageGenerationResponse({ status: 502, bodyText: 'upstream timeout' })
     expect(result).toMatchObject({
@@ -140,6 +155,11 @@ describe('parseImageGenerationResponse decision order', () => {
     })
   })
 
+  it('stringifies a primitive error value', () => {
+    const result = parseImageGenerationResponse({ status: 200, bodyText: '{"error":"plain string"}' })
+    expect(result).toEqual({ ok: false, message: '"plain string"', reason: 'gateway_error' })
+  })
+
   it('skips unusable entries and reports literal null bodies as no_images', () => {
     const result = parseImageGenerationResponse({
       status: 200,
@@ -165,6 +185,10 @@ describe('dataUrlToBlob', () => {
     const blob = dataUrlToBlob('data:;base64,aGk=')
     expect(await readBlobAsText(blob)).toBe('hi')
     expect(blob.type).toBe('image/png')
+  })
+
+  it('throws on malformed base64 instead of swallowing it', () => {
+    expect(() => dataUrlToBlob('data:image/png;base64,%%%not-base64%%%')).toThrow()
   })
 })
 

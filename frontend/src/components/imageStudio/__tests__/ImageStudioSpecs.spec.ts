@@ -88,11 +88,14 @@ describe('ImageStudioSpecs', () => {
     expect(wrapper.text()).not.toContain('imageStudio.specs.tierAutoHint')
   })
 
-  it('9:16 + 4K：发出的 update:draft 对应 size 2160x3840', async () => {
+  it('9:16 + 4K：发出的 update:draft 对应 size 2160x3840，1K 置灰', async () => {
     const { wrapper, updates } = mountSpecs(makeDraft({ aspectRatio: '16:9', tier: '4K' }))
 
     await testIdButton(wrapper, 'studio-aspect-9:16').trigger('click')
     await nextTick()
+    expect(isDisabled(wrapper, 'studio-tier-1K')).toBe(true)
+    expect(isDisabled(wrapper, 'studio-tier-2K')).toBe(false)
+    expect(isDisabled(wrapper, 'studio-tier-4K')).toBe(false)
 
     const emitted = updates[0]
     expect(emitted?.aspectRatio).toBe('9:16')

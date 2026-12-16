@@ -28,6 +28,24 @@ describe('isImageGenerationModel', () => {
     negatives.forEach((model) => expect(isImageGenerationModel(model)).toBe(false))
   })
 
+  it('accepts any model whose id ends with -image even without a known prefix', () => {
+    // 不带任何已知前缀、也不带 gemini-，只命中 endsWith('-image') 规则
+    expect(isImageGenerationModel('some-custom-image')).toBe(true)
+  })
+
+  it('recognizes the remaining catalog prefixes', () => {
+    const positives = [
+      'kolors-2',
+      'hunyuan-image-1',
+      'ideogram-v3',
+      'recraft-v3',
+      'stable-diffusion-3.5',
+      'sdxl-1.0',
+      'midjourney-v6'
+    ]
+    positives.forEach((model) => expect(isImageGenerationModel(model)).toBe(true))
+  })
+
   it('lowercases and trims the model name before matching', () => {
     expect(isImageGenerationModel('  GPT-Image-2 ')).toBe(true)
   })
@@ -50,6 +68,21 @@ describe('parseModelCatalog', () => {
       'gpt-image-2',
       'dall-e-3'
     ])
+  })
+
+  it('falls back to id only for a nullish slug', () => {
+    expect(parseModelCatalog({ models: [{ slug: null, id: 'dall-e-3' }] })).toEqual(['dall-e-3'])
+    expect(parseModelCatalog({ models: [{ id: 'dall-e-3' }] })).toEqual(['dall-e-3'])
+  })
+
+  it('drops non-string and whitespace-only ids from data', () => {
+    expect(parseModelCatalog({ data: [{ id: 42 }, { id: '  ' }] })).toEqual([])
+  })
+
+  // 注意：slug 用 ?? 回退，空字符串不是 nullish，因此 '' 不会回退到 id，而是被丢弃。
+  // 若期望「falsy slug 也回退到 id」，需把 models.ts 的 ?? 改为 ||（见 task-8 报告 concern）。
+  it('drops an empty-string slug instead of falling back to id', () => {
+    expect(parseModelCatalog({ models: [{ slug: '', id: 'dall-e-3' }] })).toEqual([])
   })
 
   it('returns empty array for null or empty body', () => {

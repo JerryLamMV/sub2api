@@ -117,4 +117,13 @@ describe('buildImageGenerationPayload', () => {
     })
     expect(payload.n).toBe(10)
   })
+
+  it('trims a whitespace-only prompt to an empty string', () => {
+    expect(
+      buildImageGenerationPayload({ ...createDefaultDraft('gpt-image-2'), prompt: '   ' }).prompt
+    ).toBe('')
+    expect(
+      buildImageGenerationPayload({ ...createDefaultDraft('flux-pro'), prompt: '\n\t ' }).prompt
+    ).toBe('')
+  })
 })
