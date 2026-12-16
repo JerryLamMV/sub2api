@@ -492,3 +492,122 @@ describe('ImageStudioView generation flow', () => {
     expect(back.get('[data-testid="studio-preview-previous"]').attributes('disabled')).toBeDefined()
   })
 })
+
+describe('ImageStudioView reuse, retry and gallery eviction', () => {
+  it('再来一张：先恢复卡片原参数再发新请求，新占位在最前而旧卡片保留', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }, { b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+
+    await wrapper.get('[data-testid="studio-count-2"]').trigger('click')
+    await fillPromptAndGenerate(wrapper, 'a cat in a teacup')
+    expect(wrapper.findAll('[data-testid="studio-card"]')).toHaveLength(2)
+
+    // 改掉提示词后点 done 卡片的「再来一张」
+    await wrapper.find('textarea').setValue('changed prompt')
+    postImageGenerationMock.mockClear()
+    const { resolve } = deferPost()
+    await wrapper.get('[data-testid="studio-card-reuse"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    // 发出的请求带卡片原参数（不是面板上改过的提示词），张数也一并恢复
+    expect(postImageGenerationMock).toHaveBeenCalledTimes(1)
+    expect(postImageGenerationMock).toHaveBeenCalledWith(
+      'sk-test',
+      expect.objectContaining({ model: 'gpt-image-2', prompt: 'a cat in a teacup', n: 2 }),
+      expect.any(AbortSignal)
+    )
+    // 面板提示词被恢复成卡片原参数
+    expect(wrapper.find('textarea').element.value).toBe('a cat in a teacup')
+
+    // 新占位出现在最前面，旧卡片保留
+    const cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(4)
+    expect(cards[0]!.attributes('data-status')).toBe('pending')
+    expect(cards[1]!.attributes('data-status')).toBe('pending')
+    expect(cards[2]!.attributes('data-status')).toBe('done')
+    expect(cards[3]!.attributes('data-status')).toBe('done')
+
+    resolve({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }, { b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="studio-card"]')).toHaveLength(4)
+  })
+
+  it('重试：失败的卡片用同一 payload 再发一次请求', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock
+      .mockRejectedValueOnce(new ImageStudioGatewayError('boom', 500))
+      .mockResolvedValueOnce({
+        status: 200,
+        bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+        contentType: 'application/json'
+      })
+
+    await fillPromptAndGenerate(wrapper, 'a cat in a teacup')
+    const failedCard = wrapper.get('[data-testid="studio-card"]')
+    expect(failedCard.attributes('data-status')).toBe('failed')
+
+    await wrapper.get('[data-testid="studio-card-retry"]').trigger('click')
+    await flushPromises()
+
+    // 第二次请求与第一次的 payload 完全一致
+    expect(postImageGenerationMock).toHaveBeenCalledTimes(2)
+    expect(postImageGenerationMock.mock.calls[1]![1]).toEqual(postImageGenerationMock.mock.calls[0]![1])
+
+    // 新占位替换为 done，失败的旧卡片保留
+    const cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.attributes('data-status')).toBe('done')
+    expect(cards[1]!.attributes('data-status')).toBe('failed')
+  })
+
+  it('超过 200 张时从最旧端淘汰并释放被淘汰卡片的对象 URL', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({
+        data: Array.from({ length: 10 }, () => ({ b64_json: 'aGVsbG8=' }))
+      }),
+      contentType: 'application/json'
+    })
+
+    // 20 轮 × 每轮 10 张 = 200 张，每轮用独立提示词区分批次
+    const countInput = wrapper.get('[data-testid="studio-count-input"]')
+    await countInput.setValue('10')
+    await countInput.trigger('change')
+    for (let round = 0; round < 20; round += 1) {
+      await wrapper.find('textarea').setValue(`batch-${round}`)
+      await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+      await flushPromises()
+    }
+    expect(wrapper.findAll('[data-testid="studio-card"]')).toHaveLength(200)
+
+    // 再生成 2 张：总数回到 200，最旧端的 2 张被淘汰
+    vi.mocked(URL.revokeObjectURL).mockClear()
+    await wrapper.get('[data-testid="studio-count-2"]').trigger('click')
+    await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+
+    const cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(200)
+    // 新的两张在最前
+    expect(cards[0]!.find('img').attributes('alt')).toBe('batch-19')
+    expect(cards[1]!.find('img').attributes('alt')).toBe('batch-19')
+    // 淘汰的是最旧端（数组尾部）：batch-0 从 10 张变 8 张，尾部仍是 batch-0
+    const alts = cards.map((card) => card.find('img').attributes('alt'))
+    expect(alts.filter((alt) => alt === 'batch-0')).toHaveLength(8)
+    expect(alts.at(-1)).toBe('batch-0')
+    // 被淘汰的 2 张对象 URL 被释放
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
+  })
+})
