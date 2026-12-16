@@ -60,18 +60,17 @@
         <fieldset
           :disabled="disabled"
           data-testid="studio-advanced-transparent"
-          class="flex items-center justify-between gap-3 border-0 p-0"
+          class="flex items-center justify-between gap-3 border-0 p-0 disabled:opacity-60"
         >
           <span class="text-sm text-gray-600 dark:text-gray-300">
             {{ t('imageStudio.advanced.transparentBackground') }}
           </span>
           <Toggle
             :model-value="draft.backgroundTransparent"
-            data-testid="studio-transparent-toggle"
             @update:model-value="setTransparent"
           />
         </fieldset>
-        <fieldset :disabled="disabled" class="border-0 p-0">
+        <fieldset :disabled="disabled" class="border-0 p-0 disabled:opacity-60">
           <label class="input-label mb-1.5 block">{{ t('imageStudio.advanced.outputFormat') }}</label>
           <Select
             :model-value="draft.outputFormat"

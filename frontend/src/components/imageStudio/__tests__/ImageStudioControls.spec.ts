@@ -127,6 +127,17 @@ describe('ImageStudioControls', () => {
     expect(wrapper.emitted('update:selectedKeyId')).toEqual([[1]])
   })
 
+  it('分组名和 group_id 都缺失时，选项 label 不出现字面量 null', () => {
+    const orphanKey = { ...makeKey(5, 'Key E'), group_id: null, group: undefined }
+    const { wrapper } = mountControls({ keys: [orphanKey] })
+
+    const options = findSelect(wrapper, 'studio-key-select').props('options') as SelectOption[]
+    expect(options).toHaveLength(1)
+    // 没有 group 必然带 group_missing 原因后缀，但基础 label 就是 key 名本身
+    expect(options[0]?.label).toBe('Key E — imageStudio.key.unusable.groupMissing')
+    expect(options[0]?.label).not.toContain('null')
+  })
+
   it('showAll=false 只传识别出的生图模型；打开开关后传全部', async () => {
     const { wrapper } = mountControls({
       models: ['gpt-image-2', 'gpt-6.2-sol', 'flux-pro'],
