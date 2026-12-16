@@ -1,0 +1,330 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, nextTick } from 'vue'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import ImageStudioView from '../ImageStudioView.vue'
+import Select from '@/components/common/Select.vue'
+import {
+  fetchActiveApiKeys,
+  fetchGatewayModels,
+  postImageGeneration,
+  ImageStudioGatewayError
+} from '@/api/imageStudio'
+import type { ApiKey } from '@/types'
+
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+// BaseDialog 用 Teleport 挂到 body，这里替换成同步渲染的桩，便于断言预览内容
+vi.mock('@/components/common/BaseDialog.vue', () => ({
+  default: {
+    props: ['show', 'title', 'width'],
+    emits: ['close'],
+    template:
+      '<div v-if="show" data-testid="studio-preview-dialog"><button data-testid="studio-preview-close" @click="$emit(\'close\')">x</button><h3>{{ title }}</h3><slot /></div>'
+  }
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ path: '/studio', params: {} }),
+  useRouter: () => ({ push: vi.fn() }),
+  RouterLink: { template: '<a><slot /></a>' }
+}))
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return { ...actual, useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }
+})
+
+const appStore = {
+  showSuccess: vi.fn(),
+  showError: vi.fn(),
+  showInfo: vi.fn(),
+  showWarning: vi.fn()
+}
+vi.mock('@/stores', () => ({ useAppStore: () => appStore }))
+
+const refreshMock = vi.fn(async () => true)
+vi.mock('@/composables/useImageStudioAccess', () => ({
+  useImageStudioAccess: () => ({
+    canUseImageStudio: computed(() => true),
+    imageStudioAccessLoaded: computed(() => true),
+    refreshImageStudioAccess: refreshMock
+  })
+}))
+
+// 保留真实的 ImageStudioGatewayError（view 里 instanceof 判断依赖它），只 mock 三个函数
+vi.mock('@/api/imageStudio', async () => {
+  const actual = await vi.importActual<typeof import('@/api/imageStudio')>('@/api/imageStudio')
+  return {
+    ...actual,
+    fetchActiveApiKeys: vi.fn(),
+    fetchGatewayModels: vi.fn(),
+    postImageGeneration: vi.fn()
+  }
+})
+
+const fetchActiveApiKeysMock = vi.mocked(fetchActiveApiKeys)
+const fetchGatewayModelsMock = vi.mocked(fetchGatewayModels)
+const postImageGenerationMock = vi.mocked(postImageGeneration)
+
+const originalCreateObjectURL = URL.createObjectURL
+const originalRevokeObjectURL = URL.revokeObjectURL
+
+const wrappers: VueWrapper[] = []
+
+function mountPage(): VueWrapper {
+  const wrapper = mount(ImageStudioView, {
+    global: {
+      components: { RouterLink: { template: '<a><slot /></a>' } },
+      stubs: { Icon: true }
+    }
+  })
+  wrappers.push(wrapper)
+  return wrapper
+}
+
+function usableOpenaiKey(): ApiKey {
+  return {
+    id: 1,
+    user_id: 1,
+    key: 'sk-test',
+    name: 'Key A',
+    group_id: 11,
+    status: 'active',
+    group: { name: 'OpenAI 组', platform: 'openai', allow_image_generation: true }
+  } as ApiKey
+}
+
+type PostResult = { status: number; bodyText: string; contentType: string | null }
+
+// 请求挂在手动控制的 Promise 上，便于先断言占位卡片
+function deferPost(): { resolve: (value: PostResult) => void } {
+  let resolve!: (value: PostResult) => void
+  postImageGenerationMock.mockImplementation(() => {
+    return new Promise<PostResult>((res) => {
+      resolve = res
+    })
+  })
+  // 包装一层，调用时再读取闭包里的 resolve
+  return {
+    resolve: (value: PostResult) => resolve(value)
+  }
+}
+
+async function mountReadyPage(): Promise<VueWrapper> {
+  fetchActiveApiKeysMock.mockResolvedValue([usableOpenaiKey()])
+  fetchGatewayModelsMock.mockResolvedValue(['gpt-image-2', 'gpt-6.2-sol', 'flux-pro'])
+  const wrapper = mountPage()
+  await flushPromises()
+  await nextTick()
+  return wrapper
+}
+
+async function fillPromptAndGenerate(wrapper: VueWrapper, prompt = 'a cat in a teacup'): Promise<void> {
+  await wrapper.find('textarea').setValue(prompt)
+  await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+  await flushPromises()
+  await nextTick()
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  fetchActiveApiKeysMock.mockReset()
+  fetchGatewayModelsMock.mockReset()
+  postImageGenerationMock.mockReset()
+  appStore.showSuccess.mockClear()
+  appStore.showError.mockClear()
+  appStore.showInfo.mockClear()
+  appStore.showWarning.mockClear()
+  URL.createObjectURL = vi.fn(() => 'blob:mock')
+  URL.revokeObjectURL = vi.fn()
+})
+
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+  vi.unstubAllGlobals()
+  URL.createObjectURL = originalCreateObjectURL
+  URL.revokeObjectURL = originalRevokeObjectURL
+})
+
+describe('ImageStudioView generation flow', () => {
+  it('选中 Key 后自动拉模型并默认取第一个识别出的生图模型；点开始生成先出占位，完成后换成图片', async () => {
+    const wrapper = await mountReadyPage()
+
+    expect(fetchGatewayModelsMock).toHaveBeenCalledWith('sk-test')
+    const modelSelect = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props('id') === 'studio-model-select')
+    expect(modelSelect?.props('modelValue')).toBe('gpt-image-2')
+
+    const { resolve } = deferPost()
+    await fillPromptAndGenerate(wrapper)
+
+    let cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.attributes('data-status')).toBe('pending')
+    expect(wrapper.text()).toContain('imageStudio.gallery.generating')
+    expect(postImageGenerationMock).toHaveBeenCalledTimes(1)
+    expect(postImageGenerationMock).toHaveBeenCalledWith(
+      'sk-test',
+      expect.objectContaining({ model: 'gpt-image-2', prompt: 'a cat in a teacup', n: 1 }),
+      expect.any(AbortSignal)
+    )
+
+    resolve({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+    await flushPromises()
+
+    cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]!.attributes('data-status')).toBe('done')
+    expect(cards[0]!.get('img').attributes('src')).toBe('blob:mock')
+  })
+
+  it('心跳 200 失败：卡片失败态并显示响应体里的错误信息', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: '{"error":{"message":"Image generation is not enabled for this group"}}',
+      contentType: 'application/json'
+    })
+
+    await fillPromptAndGenerate(wrapper)
+
+    const card = wrapper.get('[data-testid="studio-card"]')
+    expect(card.attributes('data-status')).toBe('failed')
+    expect(wrapper.text()).toContain('Image generation is not enabled for this group')
+  })
+
+  it('网关 403 拒绝：卡片原样显示 ImageStudioGatewayError 的 message', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockRejectedValue(
+      new ImageStudioGatewayError('Image generation is not enabled for this group', 403)
+    )
+
+    await fillPromptAndGenerate(wrapper)
+
+    const card = wrapper.get('[data-testid="studio-card"]')
+    expect(card.attributes('data-status')).toBe('failed')
+    expect(wrapper.text()).toContain('Image generation is not enabled for this group')
+  })
+
+  it('上游少返回：count=2 只有 1 张图，第 2 张占位标 missing，不重复请求', async () => {
+    const wrapper = await mountReadyPage()
+    await wrapper.get('[data-testid="studio-count-2"]').trigger('click')
+
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+    await fillPromptAndGenerate(wrapper)
+
+    const cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.attributes('data-status')).toBe('done')
+    expect(cards[1]!.attributes('data-status')).toBe('missing')
+    expect(wrapper.text()).toContain('imageStudio.gallery.missingFromUpstream')
+    expect(postImageGenerationMock).toHaveBeenCalledTimes(1)
+    expect(appStore.showInfo).toHaveBeenCalledTimes(1)
+    expect(appStore.showInfo).toHaveBeenCalledWith('imageStudio.gallery.upstreamDidNotReturn')
+  })
+
+  it('远程图跨域取不到：卡片 done 显示远程地址和链接可能过期，无复制图片按钮', async () => {
+    const wrapper = await mountReadyPage()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('cross-origin fetch blocked')))
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ url: 'https://cdn.example.com/a.png' }] }),
+      contentType: 'application/json'
+    })
+
+    await fillPromptAndGenerate(wrapper)
+
+    const card = wrapper.get('[data-testid="studio-card"]')
+    expect(card.attributes('data-status')).toBe('done')
+    expect(card.get('img').attributes('src')).toBe('https://cdn.example.com/a.png')
+    expect(wrapper.text()).toContain('imageStudio.gallery.expiresRisk')
+    expect(wrapper.find('[data-testid="studio-card-copy-image"]').exists()).toBe(false)
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
+  it('取消：卡片失败并提示上游可能仍在计费，loading 结束', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockImplementation(
+      (_apiKey: string, _payload: Record<string, unknown>, signal: AbortSignal) =>
+        new Promise<PostResult>((_resolve, reject) => {
+          signal.addEventListener('abort', () =>
+            reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))
+          )
+        })
+    )
+
+    await fillPromptAndGenerate(wrapper)
+    expect(wrapper.find('[data-testid="studio-cancel"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="studio-cancel"]').trigger('click')
+    await flushPromises()
+
+    const card = wrapper.get('[data-testid="studio-card"]')
+    expect(card.attributes('data-status')).toBe('failed')
+    expect(wrapper.text()).toContain('imageStudio.gallery.cancelConfirm')
+    expect(wrapper.find('[data-testid="studio-cancel"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="studio-generate"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('删除卡片时释放对象 URL', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+    await fillPromptAndGenerate(wrapper)
+    vi.mocked(URL.revokeObjectURL).mockClear()
+
+    await wrapper.get('[data-testid="studio-card-delete"]').trigger('click')
+    await nextTick()
+
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
+    expect(wrapper.findAll('[data-testid="studio-card"]')).toHaveLength(0)
+  })
+
+  it('组件卸载时释放对象 URL', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+    await fillPromptAndGenerate(wrapper)
+    vi.mocked(URL.revokeObjectURL).mockClear()
+
+    wrapper.unmount()
+
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
+  })
+
+  it('预览：点卡片预览打开对话框显示大图与提示词，关闭后消失', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+      contentType: 'application/json'
+    })
+    await fillPromptAndGenerate(wrapper)
+
+    await wrapper.get('[data-testid="studio-card-preview"]').trigger('click')
+    await nextTick()
+
+    const dialog = wrapper.get('[data-testid="studio-preview-dialog"]')
+    expect(dialog.text()).toContain('imageStudio.preview.title')
+    expect(dialog.get('img').attributes('src')).toBe('blob:mock')
+    expect(dialog.text()).toContain('a cat in a teacup')
+    expect(dialog.get('[data-testid="studio-preview-previous"]').attributes('disabled')).toBeDefined()
+    expect(dialog.get('[data-testid="studio-preview-next"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="studio-preview-close"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[data-testid="studio-preview-dialog"]').exists()).toBe(false)
+  })
+})
