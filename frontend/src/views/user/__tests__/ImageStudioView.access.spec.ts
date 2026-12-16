@@ -10,9 +10,29 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
   RouterLink: { template: '<a><slot /></a>' }
 }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
+// api/imageStudio 走 importActual 后会引入真实的 @/i18n，这里需要保留 vue-i18n 的其余导出
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return { ...actual, useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }
+})
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true }) }))
-vi.mock('@/api/imageStudio', () => ({ fetchActiveApiKeys: vi.fn() }))
+vi.mock('@/api/imageStudio', async () => {
+  const actual = await vi.importActual<typeof import('@/api/imageStudio')>('@/api/imageStudio')
+  return {
+    ...actual,
+    fetchActiveApiKeys: vi.fn(),
+    fetchGatewayModels: vi.fn(),
+    postImageGeneration: vi.fn()
+  }
+})
+vi.mock('@/stores', () => ({
+  useAppStore: () => ({
+    showSuccess: vi.fn(),
+    showError: vi.fn(),
+    showInfo: vi.fn(),
+    showWarning: vi.fn()
+  })
+}))
 
 const fetchActiveApiKeysMock = vi.mocked(fetchActiveApiKeys)
 
