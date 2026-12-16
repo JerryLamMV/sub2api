@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ImageStudioControls from '../ImageStudioControls.vue'
+import ImageStudioSpecs from '../ImageStudioSpecs.vue'
 import Select from '@/components/common/Select.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
 import type { ApiKey } from '@/types'
@@ -55,6 +56,7 @@ interface ControlsOverrides {
   draft?: Partial<ImageStudioDraft>
   selectedKeyId?: number | null
   showAll?: boolean
+  layout?: 'side' | 'bottom'
 }
 
 function mountControls(overrides: ControlsOverrides = {}) {
@@ -69,6 +71,7 @@ function mountControls(overrides: ControlsOverrides = {}) {
       draft: makeDraft(overrides.draft),
       selectedKeyId: overrides.selectedKeyId ?? null,
       showAll: overrides.showAll ?? false,
+      layout: overrides.layout ?? 'side',
       'onUpdate:draft': (value: ImageStudioDraft) => {
         drafts.push(value)
         void wrapper.setProps({ draft: value })
@@ -188,5 +191,20 @@ describe('ImageStudioControls', () => {
 
     await wrapper.get('[data-testid="studio-prompt-clear"]').trigger('click')
     expect(drafts.at(-1)?.prompt).toBe('')
+  })
+
+  it('layout="bottom"：顶层排成横向一行且 layout 传给 Specs；默认 side 纵向堆叠', () => {
+    const { wrapper: bottom } = mountControls({ layout: 'bottom' })
+    expect(bottom.attributes('class')).toContain('lg:flex-row')
+    expect(bottom.attributes('class')).toContain('lg:flex-wrap')
+    expect(bottom.attributes('class')).not.toContain('space-y-4')
+    // 横向行内的四个区块：提示词 / Key·模型 / 规格 / 动作
+    expect(bottom.find('div.min-w-\\[280px\\].flex-1').exists()).toBe(true)
+    expect(bottom.findComponent(ImageStudioSpecs).props('layout')).toBe('bottom')
+
+    const { wrapper: side } = mountControls()
+    expect(side.attributes('class')).toContain('space-y-4')
+    expect(side.attributes('class')).not.toContain('lg:flex-row')
+    expect(side.findComponent(ImageStudioSpecs).props('layout')).toBe('side')
   })
 })

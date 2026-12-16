@@ -1,8 +1,8 @@
 <template>
-  <div class="space-y-4">
-    <!-- gpt-image 家族：比例 × 清晰度 + 高级区 -->
+  <div :class="isBottom ? 'flex flex-wrap items-center gap-x-6 gap-y-4' : 'space-y-4'">
+    <!-- gpt-image 家族：比例 × 清晰度（bottom 时这对拆成行内项）+ 高级区 -->
     <template v-if="isGptImage">
-      <div class="grid gap-4 sm:grid-cols-2">
+      <div :class="isBottom ? 'contents' : 'grid gap-4 sm:grid-cols-2'">
         <div>
           <p class="input-label mb-2 block">{{ t('imageStudio.specs.aspectRatio') }}</p>
           <div class="flex flex-wrap gap-2">
@@ -42,46 +42,47 @@
           </p>
         </div>
       </div>
-
-      <details class="rounded-xl border border-gray-200 dark:border-dark-600">
-        <summary
-          class="cursor-pointer select-none px-4 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200"
-        >
-          {{ t('imageStudio.advanced.title') }}
-        </summary>
-        <div class="space-y-3 border-t border-gray-100 px-4 py-3 dark:border-dark-700">
-          <fieldset
-            :disabled="disabled"
-            data-testid="studio-advanced-transparent"
-            class="flex items-center justify-between gap-3 border-0 p-0"
-          >
-            <span class="text-sm text-gray-600 dark:text-gray-300">
-              {{ t('imageStudio.advanced.transparentBackground') }}
-            </span>
-            <Toggle
-              :model-value="draft.backgroundTransparent"
-              data-testid="studio-transparent-toggle"
-              @update:model-value="setTransparent"
-            />
-          </fieldset>
-          <fieldset :disabled="disabled" class="border-0 p-0">
-            <label class="input-label mb-1.5 block">{{ t('imageStudio.advanced.outputFormat') }}</label>
-            <Select
-              :model-value="draft.outputFormat"
-              :options="outputFormatOptions"
-              :disabled="disabled"
-              :aria-label="t('imageStudio.advanced.outputFormat')"
-              @update:model-value="setOutputFormat"
-            />
-          </fieldset>
-        </div>
-      </details>
     </template>
 
     <!-- 非 gpt-image 模型：通用面板，只显示一句说明 -->
     <p v-else class="text-sm text-gray-600 dark:text-gray-300">
       {{ t('imageStudio.specs.genericHint') }}
     </p>
+
+    <!-- 高级区：gpt-image 专属（bottom 时与其它规格行并排） -->
+    <details v-if="isGptImage" class="rounded-xl border border-gray-200 dark:border-dark-600">
+      <summary
+        class="cursor-pointer select-none px-4 py-2.5 text-sm font-medium text-gray-700 dark:text-gray-200"
+      >
+        {{ t('imageStudio.advanced.title') }}
+      </summary>
+      <div class="space-y-3 border-t border-gray-100 px-4 py-3 dark:border-dark-700">
+        <fieldset
+          :disabled="disabled"
+          data-testid="studio-advanced-transparent"
+          class="flex items-center justify-between gap-3 border-0 p-0"
+        >
+          <span class="text-sm text-gray-600 dark:text-gray-300">
+            {{ t('imageStudio.advanced.transparentBackground') }}
+          </span>
+          <Toggle
+            :model-value="draft.backgroundTransparent"
+            data-testid="studio-transparent-toggle"
+            @update:model-value="setTransparent"
+          />
+        </fieldset>
+        <fieldset :disabled="disabled" class="border-0 p-0">
+          <label class="input-label mb-1.5 block">{{ t('imageStudio.advanced.outputFormat') }}</label>
+          <Select
+            :model-value="draft.outputFormat"
+            :options="outputFormatOptions"
+            :disabled="disabled"
+            :aria-label="t('imageStudio.advanced.outputFormat')"
+            @update:model-value="setOutputFormat"
+          />
+        </fieldset>
+      </div>
+    </details>
 
     <!-- 张数：所有模型都显示 -->
     <div>
@@ -137,10 +138,16 @@ import type {
   ImageStudioDraft
 } from '@/utils/imageStudio/specs'
 
-const props = defineProps<{
+interface Props {
   model: string
   disabled?: boolean
-}>()
+  /** side = 纵向堆叠；bottom = 贴底面板时各规格行横排 */
+  layout?: 'side' | 'bottom'
+}
+
+const props = withDefaults(defineProps<Props>(), { layout: 'side' })
+
+const isBottom = computed(() => props.layout === 'bottom')
 
 // 整对象替换更新：draft.value = { ...draft.value, xxx }，保证 update:draft 正常发出
 const draft = defineModel<ImageStudioDraft>('draft', { required: true })

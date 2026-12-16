@@ -72,9 +72,12 @@ function deleteSelected(): void {
     appStore.showInfo(t('imageStudio.gallery.empty'))
     return
   }
-  for (const item of props.items) {
-    if (props.selectedIds.has(item.id)) emit('delete', item.id)
-  }
+  // 先快照 id 再逐个发 delete：父级会在每次 emit 时同步 splice 同一数组，
+  // 直接遍历 props.items 会因游标前移跳过相邻选中卡片
+  const ids = props.items
+    .filter((item) => props.selectedIds.has(item.id))
+    .map((item) => item.id)
+  for (const id of ids) emit('delete', id)
 }
 </script>
 

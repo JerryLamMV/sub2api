@@ -29,12 +29,18 @@ function makeDraft(overrides: Partial<ImageStudioDraft> = {}): ImageStudioDraft 
 }
 
 // v-model:draft 接到本地，模拟父组件回传：emit 之后 props 里是最新值，界面按新值渲染
-function mountSpecs(draft: ImageStudioDraft, model = 'gpt-image-2', disabled = false) {
+function mountSpecs(
+  draft: ImageStudioDraft,
+  model = 'gpt-image-2',
+  disabled = false,
+  layout: 'side' | 'bottom' = 'side'
+) {
   const updates: ImageStudioDraft[] = []
   const wrapper = mount(ImageStudioSpecs, {
     props: {
       model,
       disabled,
+      layout,
       draft,
       'onUpdate:draft': (value: ImageStudioDraft) => {
         updates.push(value)
@@ -154,5 +160,20 @@ describe('ImageStudioSpecs', () => {
     expect(wrapper.get('[data-testid="studio-advanced-transparent"]').attributes('disabled')).toBe(
       ''
     )
+  })
+
+  it('layout="bottom"：根节点横排、比例/清晰度降为行内项；默认 side 仍纵向网格', () => {
+    const bottom = mountSpecs(makeDraft(), 'gpt-image-2', false, 'bottom')
+    expect(bottom.wrapper.attributes('class')).toContain('flex flex-wrap items-center gap-x-6')
+    // 比例/清晰度这一对在 bottom 下变成 display: contents，直接参与根节点的横排
+    const bottomPair = bottom.wrapper.get('div.contents')
+    expect(bottomPair.find('[data-testid="studio-aspect-1:1"]').exists()).toBe(true)
+    expect(bottomPair.find('[data-testid="studio-tier-1K"]').exists()).toBe(true)
+
+    const side = mountSpecs(makeDraft())
+    expect(side.wrapper.attributes('class')).toContain('space-y-4')
+    expect(side.wrapper.attributes('class')).not.toContain('gap-x-6')
+    expect(side.wrapper.find('div.contents').exists()).toBe(false)
+    expect(side.wrapper.get('div.grid').classes()).toContain('sm:grid-cols-2')
   })
 })
