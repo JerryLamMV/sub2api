@@ -72,9 +72,20 @@ export default {
       previous: 'Previous',
       next: 'Next',
     },
+    autoKey: {
+      title: 'No image key yet',
+      message: 'Image Studio needs a key in a group with image generation enabled. Create one now?',
+      group: 'Image group',
+      confirm: 'Create key',
+      later: 'Not now',
+      noneAvailable: 'No group currently allows image generation. Ask the administrator to turn on "Allow image generation" for a group.',
+      created: 'Image key created',
+      failed: 'Failed to create key',
+    },
     emptyKeys: {
-      title: 'No usable API key yet',
-      description: 'Image Studio needs a key in an OpenAI or Grok group with “Allow image generation” turned on.',
+      title: 'No image key yet',
+      description: 'Create an image key automatically, or make one yourself on the API Keys page.',
+      autoCreate: 'Create image key',
       goToKeys: 'Go to API Keys',
     },
     errors: {

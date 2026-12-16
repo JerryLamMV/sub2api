@@ -72,9 +72,20 @@ export default {
       previous: '上一张',
       next: '下一张',
     },
+    autoKey: {
+      title: '还没有生图 Key',
+      message: '生图工作台需要一个属于「已开启生图」分组的 Key。现在自动创建一个吗？',
+      group: '生图分组',
+      confirm: '自动创建',
+      later: '暂不',
+      noneAvailable: '当前没有可用于生图的分组。请联系管理员在分组设置里打开「允许生图」。',
+      created: '已创建生图 Key',
+      failed: '创建 Key 失败',
+    },
     emptyKeys: {
-      title: '还没有可用的 Key',
-      description: '生图工作台需要一个已开启「允许生图」的 OpenAI 或 Grok 分组的 Key。',
+      title: '还没有生图 Key',
+      description: '你可以自动创建一个生图 Key，或前往 API Key 页面自己创建。',
+      autoCreate: '自动创建生图 Key',
       goToKeys: '前往 API Key',
     },
     errors: {

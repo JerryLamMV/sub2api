@@ -6,9 +6,10 @@
  */
 
 import { keysAPI } from './keys'
+import { userGroupsAPI } from './groups'
 import { buildGatewayUrl } from './client'
 import { parseModelCatalog } from '@/utils/imageStudio/models'
-import type { ApiKey } from '@/types'
+import type { ApiKey, Group } from '@/types'
 
 export class ImageStudioGatewayError extends Error {
   constructor(
@@ -144,4 +145,20 @@ export async function postImageGeneration(
     bodyText: await readSuccessBody(response),
     contentType: response.headers.get('content-type')
   }
+}
+
+/**
+ * List the groups the current user may bind keys to (GET /api/v1/groups/available).
+ * Used to pick a candidate group when offering to auto-create an image key.
+ */
+export function fetchAvailableGroups(): Promise<Group[]> {
+  return userGroupsAPI.getAvailable()
+}
+
+/**
+ * Create an image key in the given group (POST /api/v1/keys).
+ * Only name and group are set — quota / expiry use the API defaults.
+ */
+export function createImageStudioKey(group: Group, name: string): Promise<ApiKey> {
+  return keysAPI.create(name, group.id)
 }

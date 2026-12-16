@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  createImageStudioKey,
   fetchActiveApiKeys,
+  fetchAvailableGroups,
   fetchGatewayModels,
   postImageGeneration,
   ImageStudioGatewayError
 } from '../imageStudio'
-import type { ApiKey } from '@/types'
+import type { ApiKey, Group } from '@/types'
 
-const { list } = vi.hoisted(() => ({ list: vi.fn() }))
-vi.mock('@/api/keys', () => ({ keysAPI: { list } }))
+const { list, create, getAvailable } = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  getAvailable: vi.fn()
+}))
+vi.mock('@/api/keys', () => ({ keysAPI: { list, create } }))
+vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable } }))
 
 function makeKey(id: number): ApiKey {
   return {
@@ -66,6 +73,53 @@ describe('image studio gateway client', () => {
     fetchMock.mockReset()
     list.mockReset()
     vi.stubGlobal('fetch', fetchMock)
+  })
+
+  describe('image studio key and group helpers', () => {
+    beforeEach(() => {
+      create.mockReset()
+      getAvailable.mockReset()
+    })
+
+    it('fetchAvailableGroups delegates to userGroupsAPI.getAvailable', async () => {
+      const groups = [
+        { id: 3, name: 'OpenAI 组', status: 'active', platform: 'openai', allow_image_generation: true }
+      ] as Group[]
+      getAvailable.mockResolvedValue(groups)
+
+      const result = await fetchAvailableGroups()
+
+      expect(result).toBe(groups)
+      expect(getAvailable).toHaveBeenCalledTimes(1)
+      expect(getAvailable).toHaveBeenCalledWith()
+    })
+
+    it('propagates a getAvailable failure without wrapping', async () => {
+      const originalError = new Error('network down')
+      getAvailable.mockRejectedValue(originalError)
+
+      await expect(fetchAvailableGroups()).rejects.toBe(originalError)
+    })
+
+    it('createImageStudioKey calls keysAPI.create with (name, group.id) and no quota/expiry args', async () => {
+      const created = makeKey(9)
+      create.mockResolvedValue(created)
+      const group = { id: 3, name: 'OpenAI 组' } as Group
+
+      const result = await createImageStudioKey(group, '生图工作台')
+
+      expect(result).toBe(created)
+      expect(create).toHaveBeenCalledTimes(1)
+      // 恰好两个参数：名称 + 分组 id；限额与有效期走接口默认值
+      expect(create.mock.calls[0]).toEqual(['生图工作台', 3])
+    })
+
+    it('propagates a create failure without wrapping', async () => {
+      const originalError = new Error('quota invalid')
+      create.mockRejectedValue(originalError)
+
+      await expect(createImageStudioKey({ id: 5 } as Group, '生图工作台')).rejects.toBe(originalError)
+    })
   })
 
   afterEach(() => {
