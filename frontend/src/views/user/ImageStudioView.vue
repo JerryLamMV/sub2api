@@ -220,8 +220,9 @@ async function loadKeys(): Promise<void> {
   try {
     keys.value = await fetchActiveApiKeys()
   } catch {
-    // 拉取失败不能卡在加载态：回退到空状态，用户重进页面时会重试。
+    // 拉取失败不能卡在加载态：回退到空状态，但要与「真的没有 Key」区分开，提示一次错误。
     keys.value = []
+    appStore.showError(t('imageStudio.errors.generic'))
   } finally {
     keysLoading.value = false
   }

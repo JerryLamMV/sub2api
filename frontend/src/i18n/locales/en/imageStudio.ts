@@ -26,7 +26,6 @@ export default {
       loadFailed: 'Failed to load the model list',
     },
     specs: {
-      title: 'Specs',
       aspectRatio: 'Aspect ratio',
       tier: 'Resolution',
       tierAuto: 'Auto',
@@ -52,7 +51,6 @@ export default {
       copyImage: 'Copy image',
       delete: 'Delete',
       clearAll: 'Clear',
-      close: 'Close',
     },
     gallery: {
       title: 'All results',

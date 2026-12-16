@@ -439,4 +439,56 @@ describe('ImageStudioView generation flow', () => {
     await nextTick()
     expect(wrapper.find('[data-testid="studio-preview-dialog"]').exists()).toBe(false)
   })
+
+  it('预览上一张/下一张只在 done 卡片间切换：跳过 failed，到头禁用', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock
+      .mockResolvedValueOnce({
+        status: 200,
+        bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+        contentType: 'application/json'
+      })
+      .mockRejectedValueOnce(new ImageStudioGatewayError('boom', 500))
+      .mockResolvedValueOnce({
+        status: 200,
+        bodyText: JSON.stringify({ data: [{ b64_json: 'aGVsbG8=' }] }),
+        contentType: 'application/json'
+      })
+
+    await fillPromptAndGenerate(wrapper, 'a cat in a teacup')
+    await fillPromptAndGenerate(wrapper, 'second prompt')
+    await fillPromptAndGenerate(wrapper, 'third prompt')
+
+    // 数组顺序：[新 done, failed, 旧 done]
+    const cards = wrapper.findAll('[data-testid="studio-card"]')
+    expect(cards).toHaveLength(3)
+    expect(cards[0]!.attributes('data-status')).toBe('done')
+    expect(cards[1]!.attributes('data-status')).toBe('failed')
+    expect(cards[2]!.attributes('data-status')).toBe('done')
+
+    // 打开第 0 张（done）的预览：上一张到头禁用
+    await cards[0]!.get('[data-testid="studio-card-preview"]').trigger('click')
+    await nextTick()
+    const dialog = wrapper.get('[data-testid="studio-preview-dialog"]')
+    expect(dialog.get('img').attributes('src')).toBe('blob:mock')
+    expect(dialog.text()).toContain('third prompt')
+    expect(dialog.get('[data-testid="studio-preview-previous"]').attributes('disabled')).toBeDefined()
+
+    // next 跳过中间的 failed 卡直达最后一张 done
+    await dialog.get('[data-testid="studio-preview-next"]').trigger('click')
+    await nextTick()
+    const after = wrapper.get('[data-testid="studio-preview-dialog"]')
+    expect(after.text()).toContain('a cat in a teacup')
+    expect(after.text()).not.toContain('second prompt')
+    expect(after.get('img').attributes('src')).toBe('blob:mock')
+    // 已到最后一张 done：next 禁用
+    expect(after.get('[data-testid="studio-preview-next"]').attributes('disabled')).toBeDefined()
+
+    // previous 同样跳过 failed 回到第 0 张
+    await after.get('[data-testid="studio-preview-previous"]').trigger('click')
+    await nextTick()
+    const back = wrapper.get('[data-testid="studio-preview-dialog"]')
+    expect(back.text()).toContain('third prompt')
+    expect(back.get('[data-testid="studio-preview-previous"]').attributes('disabled')).toBeDefined()
+  })
 })

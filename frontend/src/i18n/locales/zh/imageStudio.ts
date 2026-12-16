@@ -26,7 +26,6 @@ export default {
       loadFailed: '模型列表加载失败',
     },
     specs: {
-      title: '规格',
       aspectRatio: '比例',
       tier: '清晰度',
       tierAuto: '自动',
@@ -52,7 +51,6 @@ export default {
       copyImage: '复制图片',
       delete: '删除',
       clearAll: '清空',
-      close: '关闭',
     },
     gallery: {
       title: '全部结果',

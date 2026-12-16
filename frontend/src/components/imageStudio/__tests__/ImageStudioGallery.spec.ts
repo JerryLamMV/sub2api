@@ -121,6 +121,17 @@ describe('ImageStudioGallery card statuses', () => {
       'https://cdn.example.com/a.png'
     )
   })
+
+  it('done 卡片操作层：窄屏/触屏常显，lg 起依赖 hover 与键盘聚焦', () => {
+    const wrapper = mountGallery([makeItem()])
+    const actions = wrapper.get('[data-testid="studio-card-actions"]')
+    // 触屏/窄屏兜底：默认可见（opacity-100），lg 起才隐藏并改为 hover / focus-within 显示
+    expect(actions.classes()).toContain('opacity-100')
+    expect(actions.classes()).toContain('lg:opacity-0')
+    expect(actions.classes()).toContain('lg:group-hover:opacity-100')
+    expect(actions.classes()).toContain('lg:group-focus-within:opacity-100')
+    expect(actions.classes()).toContain('transition-opacity')
+  })
 })
 
 describe('ImageStudioGallery card actions', () => {

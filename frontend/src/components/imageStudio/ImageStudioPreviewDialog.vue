@@ -17,14 +17,37 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-// 条目被删除或下标越界时绝不渲染预览
+// 条目被删除、下标越界或不是 done 卡片时绝不渲染预览（failed/pending/missing 没有 <img> 可显示）
 const current = computed<GalleryItem | null>(() => {
   if (props.index === null || props.index < 0 || props.index >= props.items.length) return null
-  return props.items[props.index] ?? null
+  const item = props.items[props.index] ?? null
+  return item !== null && item.status === 'done' ? item : null
 })
 
-// current 非空时 index 必然非空；给模板一个 number 以便收窄类型
-const activeIndex = computed(() => (current.value === null ? 0 : (props.index ?? 0)))
+// 距当前最近的上一个/下一个 done 卡片；没有则为 null（按钮禁用）
+const previousDoneIndex = computed<number | null>(() => {
+  if (current.value === null) return null
+  for (let index = (props.index ?? 0) - 1; index >= 0; index -= 1) {
+    if (props.items[index]?.status === 'done') return index
+  }
+  return null
+})
+
+const nextDoneIndex = computed<number | null>(() => {
+  if (current.value === null) return null
+  for (let index = (props.index ?? 0) + 1; index < props.items.length; index += 1) {
+    if (props.items[index]?.status === 'done') return index
+  }
+  return null
+})
+
+function goToPrevious(): void {
+  if (previousDoneIndex.value !== null) emit('update:index', previousDoneIndex.value)
+}
+
+function goToNext(): void {
+  if (nextDoneIndex.value !== null) emit('update:index', nextDoneIndex.value)
+}
 </script>
 
 <template>
@@ -51,8 +74,8 @@ const activeIndex = computed(() => (current.value === null ? 0 : (props.index ??
           type="button"
           class="btn btn-secondary"
           data-testid="studio-preview-previous"
-          :disabled="activeIndex <= 0"
-          @click="emit('update:index', activeIndex - 1)"
+          :disabled="previousDoneIndex === null"
+          @click="goToPrevious"
         >
           <Icon name="chevronLeft" size="sm" class="mr-1" />
           {{ t('imageStudio.preview.previous') }}
@@ -61,8 +84,8 @@ const activeIndex = computed(() => (current.value === null ? 0 : (props.index ??
           type="button"
           class="btn btn-secondary"
           data-testid="studio-preview-next"
-          :disabled="activeIndex >= props.items.length - 1"
-          @click="emit('update:index', activeIndex + 1)"
+          :disabled="nextDoneIndex === null"
+          @click="goToNext"
         >
           {{ t('imageStudio.preview.next') }}
           <Icon name="chevronRight" size="sm" class="ml-1" />
