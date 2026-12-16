@@ -305,17 +305,28 @@ async function loadKeys(): Promise<boolean> {
 
 /**
  * 取用户可绑定的分组并筛出可用于生图的候选，决定弹窗形态：
- * 有候选 → 'choose'（默认选中第一个）；没有候选或取分组失败 → 'none'。
+ * 有候选 → 'choose'（默认选中第一个）；成功取回但没有候选 → 'none'。
+ * 取分组失败 ≠ 「没有候选分组」：只提示错误，弹窗保持关闭（空状态按钮即手动重试）。
+ * 进行中的取分组请求未完成前，重复调用直接忽略。
  */
+let preparingAutoKeyDialog = false
 async function prepareAutoKeyDialog(): Promise<void> {
+  if (preparingAutoKeyDialog) return
+  preparingAutoKeyDialog = true
   try {
-    eligibleGroups.value = listImageStudioGroups(await fetchAvailableGroups())
-  } catch {
-    eligibleGroups.value = []
-    appStore.showError(t('imageStudio.errors.generic'))
+    let groups: Group[]
+    try {
+      groups = await fetchAvailableGroups()
+    } catch {
+      appStore.showError(t('imageStudio.errors.generic'))
+      return
+    }
+    eligibleGroups.value = listImageStudioGroups(groups)
+    selectedAutoGroupId.value = eligibleGroups.value[0]?.id ?? null
+    autoKeyDialog.value = eligibleGroups.value.length > 0 ? 'choose' : 'none'
+  } finally {
+    preparingAutoKeyDialog = false
   }
-  selectedAutoGroupId.value = eligibleGroups.value[0]?.id ?? null
-  autoKeyDialog.value = eligibleGroups.value.length > 0 ? 'choose' : 'none'
 }
 
 function closeAutoKeyDialog(): void {
