@@ -72,6 +72,7 @@
             :loading-models="loadingModels"
             :running="running"
             :elapsed-seconds="elapsedSeconds"
+            :layout="panelMode"
             @generate="handleGenerate()"
             @cancel="handleCancel"
           />
@@ -175,6 +176,8 @@ let inFlightController: AbortController | null = null
 let elapsedTimer: ReturnType<typeof setInterval> | null = null
 // 模型列表请求序号：只有最新一次请求的结果才允许生效（卸载时递增以丢弃在途结果）
 let loadModelsSeq = 0
+// 生成请求代际：卸载后仍在途的远程取图不得再创建对象 URL（否则无人释放）
+let generationSeq = 0
 
 // 面板模式只接受 side/bottom，其余回退 side
 function readPanelMode(): 'side' | 'bottom' {
@@ -338,13 +341,16 @@ function failBatch(created: GalleryItem[], message: string, startedAt: number): 
 }
 
 // 单张图转换失败不能拖垮整批：b64/data-url 转换抛错就标该张失败；
-// 远程图取不到 Blob 就保留远程地址并标记「链接可能过期」
+// 远程图取不到 Blob 就保留远程地址并标记「链接可能过期」。
+// isCurrent：卸载（或新代际开始）后不再创建对象 URL——revoke 已跑过，新建的 URL 将无人释放
 async function fillFromParsed(
   live: GalleryItem,
   parsed: ParsedImage,
   outputFormat: ImageOutputFormat,
-  durationMs: number
+  durationMs: number,
+  isCurrent: () => boolean
 ): Promise<void> {
+  if (!isCurrent()) return
   live.actualSize = parsed.actualSize
   live.durationMs = durationMs
   if (parsed.source === 'b64' || parsed.source === 'data-url') {
@@ -362,6 +368,7 @@ async function fillFromParsed(
   }
   const mime = outputFormat !== '' ? `image/${outputFormat}` : 'image/png'
   const blob = await fetchImageAsBlob(parsed.src, mime)
+  if (!isCurrent()) return
   if (blob) {
     live.blob = blob
     live.objectUrl = URL.createObjectURL(blob)
@@ -377,11 +384,13 @@ async function fillBatch(
   created: GalleryItem[],
   images: ParsedImage[],
   outputFormat: ImageOutputFormat,
-  startedAt: number
+  startedAt: number,
+  isCurrent: () => boolean
 ): Promise<void> {
   const durationMs = Date.now() - startedAt
   let missing = false
   for (let index = 0; index < created.length; index += 1) {
+    if (!isCurrent()) return
     const live = findById(created[index].id)
     if (!live) continue
     const parsed = images[index]
@@ -391,9 +400,9 @@ async function fillBatch(
       missing = true
       continue
     }
-    await fillFromParsed(live, parsed, outputFormat, durationMs)
+    await fillFromParsed(live, parsed, outputFormat, durationMs, isCurrent)
   }
-  if (missing) appStore.showInfo(t('imageStudio.gallery.upstreamDidNotReturn'))
+  if (missing && isCurrent()) appStore.showInfo(t('imageStudio.gallery.upstreamDidNotReturn'))
 }
 
 /**
@@ -420,6 +429,8 @@ async function handleGenerate(item?: GalleryItem): Promise<void> {
   }
 
   const snapshot: ImageStudioDraft = { ...draft.value }
+  const seq = generationSeq
+  const isCurrent = (): boolean => seq === generationSeq
   const created: GalleryItem[] = []
   const total = clampImageCount(snapshot.count)
   for (let index = 0; index < total; index += 1) {
@@ -449,7 +460,7 @@ async function handleGenerate(item?: GalleryItem): Promise<void> {
       requestedOutputFormat: snapshot.outputFormat
     })
     if (result.ok) {
-      await fillBatch(created, result.images, snapshot.outputFormat, startedAt)
+      await fillBatch(created, result.images, snapshot.outputFormat, startedAt, isCurrent)
     } else {
       // 心跳开启时失败也是 200 + {"error":...}：按解析结果展示
       const message =
@@ -548,8 +559,9 @@ watch(
 )
 
 onBeforeUnmount(() => {
-  // 丢弃仍在途的模型列表结果
+  // 丢弃仍在途的模型列表结果；正在进行的远程取图完成后也不得再建对象 URL
   loadModelsSeq += 1
+  generationSeq += 1
   inFlightController?.abort()
   inFlightController = null
   if (elapsedTimer !== null) {

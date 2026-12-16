@@ -1,7 +1,7 @@
 <template>
-  <div class="space-y-4">
+  <div :class="isBottom ? 'flex flex-col gap-4 lg:flex-row lg:flex-wrap lg:items-start lg:gap-6' : 'space-y-4'">
     <!-- 提示词 -->
-    <div>
+    <div :class="isBottom ? 'min-w-[280px] flex-1' : ''">
       <TextArea
         :model-value="draft.prompt"
         :label="t('imageStudio.prompt.label')"
@@ -23,50 +23,55 @@
       </div>
     </div>
 
-    <!-- API Key：不可用的置灰并写明原因 -->
-    <div>
-      <label class="input-label mb-1.5 block" for="studio-key-select">
-        {{ t('imageStudio.key.label') }}
-      </label>
-      <Select
-        id="studio-key-select"
-        v-model="selectedKeyId"
-        :options="keyOptions"
-        :aria-label="t('imageStudio.key.label')"
-      />
-    </div>
-
-    <!-- 模型 + 显示全部开关 -->
-    <div>
-      <label class="input-label mb-1.5 block" for="studio-model-select">
-        {{ t('imageStudio.model.label') }}
-      </label>
-      <div class="flex items-center gap-3">
-        <div class="min-w-0 flex-1">
-          <Select
-            id="studio-model-select"
-            :model-value="draft.model || null"
-            :options="modelOptions"
-            :loading="loadingModels"
-            :aria-label="t('imageStudio.model.label')"
-            @update:model-value="setModel"
-          />
-        </div>
-        <label class="flex flex-shrink-0 cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-          <Toggle v-model="showAll" data-testid="studio-show-all-toggle" />
-          {{ t('imageStudio.model.showAll') }}
+    <!-- Key + 模型：side 纵向堆叠，bottom 成为横向行里的一节 -->
+    <div :class="isBottom ? 'space-y-4 lg:w-72' : 'space-y-4'">
+      <!-- API Key：不可用的置灰并写明原因 -->
+      <div>
+        <label class="input-label mb-1.5 block" for="studio-key-select">
+          {{ t('imageStudio.key.label') }}
         </label>
+        <Select
+          id="studio-key-select"
+          v-model="selectedKeyId"
+          :options="keyOptions"
+          :aria-label="t('imageStudio.key.label')"
+        />
       </div>
-      <p v-if="showModelEmptyHint" class="input-hint mt-1.5">
-        {{ t('imageStudio.model.empty') }}
-      </p>
+
+      <!-- 模型 + 显示全部开关 -->
+      <div>
+        <label class="input-label mb-1.5 block" for="studio-model-select">
+          {{ t('imageStudio.model.label') }}
+        </label>
+        <div class="flex items-center gap-3">
+          <div class="min-w-0 flex-1">
+            <Select
+              id="studio-model-select"
+              :model-value="draft.model || null"
+              :options="modelOptions"
+              :loading="loadingModels"
+              :aria-label="t('imageStudio.model.label')"
+              @update:model-value="setModel"
+            />
+          </div>
+          <label class="flex flex-shrink-0 cursor-pointer items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
+            <Toggle v-model="showAll" data-testid="studio-show-all-toggle" />
+            {{ t('imageStudio.model.showAll') }}
+          </label>
+        </div>
+        <p v-if="showModelEmptyHint" class="input-hint mt-1.5">
+          {{ t('imageStudio.model.empty') }}
+        </p>
+      </div>
     </div>
 
     <!-- 规格面板：生成中锁定 -->
-    <ImageStudioSpecs v-model:draft="draft" :model="draft.model" :disabled="running" />
+    <div :class="isBottom ? 'lg:min-w-[360px] lg:flex-1' : ''">
+      <ImageStudioSpecs v-model:draft="draft" :model="draft.model" :disabled="running" :layout="layout" />
+    </div>
 
     <!-- 生成 / 取消 -->
-    <div class="space-y-2">
+    <div :class="isBottom ? 'space-y-2 lg:w-56 lg:shrink-0' : 'space-y-2'">
       <button
         type="button"
         class="btn btn-primary w-full"
@@ -107,13 +112,19 @@ import { getImageStudioKeyBlockReason } from '@/utils/imageStudio/keys'
 import type { ImageStudioKeyBlockReason } from '@/utils/imageStudio/keys'
 import type { ImageStudioDraft } from '@/utils/imageStudio/specs'
 
-const props = defineProps<{
+interface Props {
   keys: ApiKey[]
   models: string[]
   loadingModels: boolean
   running: boolean
   elapsedSeconds: number
-}>()
+  /** side = 面板内纵向堆叠；bottom = 面板贴底时排成一行 */
+  layout?: 'side' | 'bottom'
+}
+
+const props = withDefaults(defineProps<Props>(), { layout: 'side' })
+
+const isBottom = computed(() => props.layout === 'bottom')
 
 const emit = defineEmits<{
   (e: 'generate'): void

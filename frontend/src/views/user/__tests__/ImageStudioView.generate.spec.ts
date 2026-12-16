@@ -355,6 +355,67 @@ describe('ImageStudioView generation flow', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
   })
 
+  it('删除选中：一次点击删光相邻的选中卡片并释放各自的对象 URL', async () => {
+    const wrapper = await mountReadyPage()
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({
+        data: [{ b64_json: 'aGVsbG8=' }, { b64_json: 'aGVsbG8=' }, { b64_json: 'aGVsbG8=' }]
+      }),
+      contentType: 'application/json'
+    })
+
+    await wrapper.find('textarea').setValue('a cat in a teacup')
+    const countInput = wrapper.get('[data-testid="studio-count-input"]')
+    await countInput.setValue('3')
+    await countInput.trigger('change')
+    await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="studio-card"]')).toHaveLength(3)
+
+    // 选中最前面两张「相邻」卡片
+    const checkboxes = wrapper.findAll('[data-testid="studio-card-select"]')
+    await checkboxes[0]!.setValue(true)
+    await checkboxes[1]!.setValue(true)
+    vi.mocked(URL.revokeObjectURL).mockClear()
+
+    await wrapper.get('[data-testid="studio-delete-selected"]').trigger('click')
+    await nextTick()
+
+    const remaining = wrapper.findAll('[data-testid="studio-card"]')
+    expect(remaining).toHaveLength(1)
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock')
+  })
+
+  it('卸载时远程取图仍在途：完成后不再创建对象 URL', async () => {
+    const wrapper = await mountReadyPage()
+    let resolveFetch!: (value?: unknown) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(
+        () =>
+          new Promise((res) => {
+            resolveFetch = res
+          })
+      )
+    )
+    postImageGenerationMock.mockResolvedValue({
+      status: 200,
+      bodyText: JSON.stringify({ data: [{ url: 'https://cdn.example.com/a.png' }] }),
+      contentType: 'application/json'
+    })
+
+    await fillPromptAndGenerate(wrapper)
+    wrapper.unmount()
+
+    resolveFetch()
+    await flushPromises()
+
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+  })
+
   it('预览：点卡片预览打开对话框显示大图与提示词，关闭后消失', async () => {
     const wrapper = await mountReadyPage()
     postImageGenerationMock.mockResolvedValue({
