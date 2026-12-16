@@ -1,0 +1,95 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ImageStudioView from '../ImageStudioView.vue'
+import { fetchActiveApiKeys } from '@/api/imageStudio'
+import type { ApiKey } from '@/types'
+
+vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ path: '/studio', params: {} }),
+  useRouter: () => ({ push: vi.fn() }),
+  RouterLink: { template: '<a><slot /></a>' }
+}))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isAuthenticated: true }) }))
+vi.mock('@/api/imageStudio', () => ({ fetchActiveApiKeys: vi.fn() }))
+
+const fetchActiveApiKeysMock = vi.mocked(fetchActiveApiKeys)
+
+const wrappers: ReturnType<typeof mount>[] = []
+
+// EmptyState renders its action through <component :is="'RouterLink'">, so the
+// string-resolved component must be registered app-wide for the mount.
+function mountPage() {
+  const wrapper = mount(ImageStudioView, {
+    global: {
+      components: { RouterLink: { template: '<a><slot /></a>' } },
+      stubs: { Icon: true }
+    }
+  })
+  wrappers.push(wrapper)
+  return wrapper
+}
+
+function usableOpenaiKey(): ApiKey {
+  return {
+    status: 'active',
+    group: { platform: 'openai', allow_image_generation: true }
+  } as ApiKey
+}
+
+function geminiKey(): ApiKey {
+  return {
+    status: 'active',
+    group: { platform: 'gemini', allow_image_generation: true }
+  } as ApiKey
+}
+
+beforeEach(() => {
+  fetchActiveApiKeysMock.mockReset()
+})
+
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+})
+
+describe('ImageStudioView key access gating', () => {
+  it('shows the empty-key state with a /keys link when the user has no keys at all', async () => {
+    fetchActiveApiKeysMock.mockResolvedValue([])
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('imageStudio.emptyKeys.title')
+    expect(wrapper.text()).toContain('imageStudio.emptyKeys.description')
+    const link = wrapper.find('a')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('to')).toBe('/keys')
+    expect(link.text()).toContain('imageStudio.emptyKeys.goToKeys')
+    expect(wrapper.text()).not.toContain('imageStudio.actions.generate')
+  })
+
+  it('shows the empty-key state when the only key sits on an unsupported gemini group', async () => {
+    fetchActiveApiKeysMock.mockResolvedValue([geminiKey()])
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('imageStudio.emptyKeys.title')
+    const link = wrapper.find('a')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('to')).toBe('/keys')
+    expect(wrapper.text()).not.toContain('imageStudio.actions.generate')
+  })
+
+  it('shows the prompt area and generate button when a usable openai key exists', async () => {
+    fetchActiveApiKeysMock.mockResolvedValue([usableOpenaiKey()])
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('textarea').exists()).toBe(true)
+    const generateButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().includes('imageStudio.actions.generate'))
+    expect(generateButton).toBeDefined()
+    expect(wrapper.text()).not.toContain('imageStudio.emptyKeys.title')
+  })
+})
