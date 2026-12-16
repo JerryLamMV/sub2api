@@ -36,15 +36,28 @@
         </div>
       </div>
 
-      <!-- 没有可用 Key：整页空状态 -->
+      <!-- 没有可用 Key：整页空状态（弹窗被「暂不」关掉后从这里重新打开） -->
       <EmptyState
         v-if="!keysLoading && usableKeys.length === 0"
         :title="t('imageStudio.emptyKeys.title')"
         :description="t('imageStudio.emptyKeys.description')"
-        :action-text="t('imageStudio.emptyKeys.goToKeys')"
-        action-to="/keys"
-        :action-icon="false"
-      />
+      >
+        <template #action>
+          <div class="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              class="btn btn-primary"
+              data-testid="studio-empty-auto-create"
+              @click="prepareAutoKeyDialog()"
+            >
+              {{ t('imageStudio.emptyKeys.autoCreate') }}
+            </button>
+            <RouterLink to="/keys" class="btn btn-secondary">
+              {{ t('imageStudio.emptyKeys.goToKeys') }}
+            </RouterLink>
+          </div>
+        </template>
+      </EmptyState>
 
       <!-- Key 列表加载中 -->
       <div v-else-if="keysLoading" class="card flex items-center justify-center p-12">
@@ -103,6 +116,51 @@
         @close="previewIndex = null"
         @update:index="previewIndex = $event"
       />
+
+      <!-- 没有可用 Key：弹窗询问是否自动创建一个生图 Key -->
+      <BaseDialog
+        :show="autoKeyDialog !== 'closed'"
+        :title="t('imageStudio.autoKey.title')"
+        width="narrow"
+        @close="closeAutoKeyDialog"
+      >
+        <div v-if="autoKeyDialog === 'choose'" class="space-y-4">
+          <p class="text-sm text-gray-600 dark:text-gray-300">
+            {{ t('imageStudio.autoKey.message') }}
+          </p>
+          <div v-if="eligibleGroups.length > 1">
+            <label class="input-label mb-1.5 block" for="studio-auto-group-select">
+              {{ t('imageStudio.autoKey.group') }}
+            </label>
+            <Select
+              id="studio-auto-group-select"
+              v-model="selectedAutoGroupId"
+              :options="autoGroupOptions"
+              :aria-label="t('imageStudio.autoKey.group')"
+            />
+          </div>
+        </div>
+        <p v-else-if="autoKeyDialog === 'none'" class="text-sm text-gray-600 dark:text-gray-300">
+          {{ t('imageStudio.autoKey.noneAvailable') }}
+        </p>
+        <template #footer>
+          <div class="flex justify-end gap-3">
+            <button type="button" class="btn btn-secondary" @click="closeAutoKeyDialog">
+              {{ t('imageStudio.autoKey.later') }}
+            </button>
+            <button
+              v-if="autoKeyDialog === 'choose'"
+              type="button"
+              class="btn btn-primary"
+              data-testid="studio-autokey-confirm"
+              :disabled="creatingKey"
+              @click="handleAutoCreate()"
+            >
+              {{ t('imageStudio.autoKey.confirm') }}
+            </button>
+          </div>
+        </template>
+      </BaseDialog>
     </div>
   </AppLayout>
 </template>
@@ -111,13 +169,18 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
+import Select from '@/components/common/Select.vue'
+import type { SelectOption } from '@/components/common/Select.vue'
 import ImageStudioControls from '@/components/imageStudio/ImageStudioControls.vue'
 import ImageStudioGallery from '@/components/imageStudio/ImageStudioGallery.vue'
 import ImageStudioPreviewDialog from '@/components/imageStudio/ImageStudioPreviewDialog.vue'
 import type { GalleryItem } from '@/components/imageStudio/ImageStudioGallery.vue'
 import {
+  createImageStudioKey,
   fetchActiveApiKeys,
+  fetchAvailableGroups,
   fetchGatewayModels,
   postImageGeneration,
   ImageStudioGatewayError
@@ -132,10 +195,9 @@ import { buildImageGenerationPayload, createDefaultDraft } from '@/utils/imageSt
 import { clampImageCount } from '@/utils/imageStudio/specs'
 import type { ImageOutputFormat, ImageStudioDraft } from '@/utils/imageStudio/specs'
 import { filterImageModels } from '@/utils/imageStudio/models'
-import { getImageStudioKeyBlockReason } from '@/utils/imageStudio/keys'
-import { useImageStudioAccess } from '@/composables/useImageStudioAccess'
+import { getImageStudioKeyBlockReason, listImageStudioGroups } from '@/utils/imageStudio/keys'
 import { useAppStore } from '@/stores'
-import type { ApiKey } from '@/types'
+import type { ApiKey, Group } from '@/types'
 
 const KEY_ID_STORAGE_KEY = 'imagestudio.key_id'
 const PANEL_MODE_STORAGE_KEY = 'imagestudio.panel_mode'
@@ -143,12 +205,22 @@ const modelStorageKey = (keyId: number): string => `imagestudio.model.${keyId}`
 const MAX_GALLERY_ITEMS = 200
 
 const { t } = useI18n()
-const { refreshImageStudioAccess } = useImageStudioAccess()
 const appStore = useAppStore()
 
 // ---- Key 访问（Task 5 行为保持不变）----
 const keys = ref<ApiKey[]>([])
 const keysLoading = ref(true)
+
+// ---- 自动创建生图 Key 弹窗（2026-12-16 改定）----
+type AutoKeyDialogState = 'closed' | 'choose' | 'none'
+const autoKeyDialog = ref<AutoKeyDialogState>('closed')
+const eligibleGroups = ref<Group[]>([])
+const selectedAutoGroupId = ref<number | null>(null)
+const creatingKey = ref(false)
+
+const autoGroupOptions = computed<SelectOption[]>(() =>
+  eligibleGroups.value.map((group) => ({ value: group.id, label: group.name }))
+)
 
 const usableKeys = computed(() =>
   keys.value.filter((key) => key.status === 'active' && getImageStudioKeyBlockReason(key) === null)
@@ -215,16 +287,61 @@ watch(
   }
 )
 
-async function loadKeys(): Promise<void> {
+/** 拉取全部启用 Key。返回是否加载成功（失败时提示一次错误，回退到空状态，不弹自动创建弹窗）。 */
+async function loadKeys(): Promise<boolean> {
   keysLoading.value = true
   try {
     keys.value = await fetchActiveApiKeys()
+    return true
   } catch {
     // 拉取失败不能卡在加载态：回退到空状态，但要与「真的没有 Key」区分开，提示一次错误。
     keys.value = []
     appStore.showError(t('imageStudio.errors.generic'))
+    return false
   } finally {
     keysLoading.value = false
+  }
+}
+
+/**
+ * 取用户可绑定的分组并筛出可用于生图的候选，决定弹窗形态：
+ * 有候选 → 'choose'（默认选中第一个）；没有候选或取分组失败 → 'none'。
+ */
+async function prepareAutoKeyDialog(): Promise<void> {
+  try {
+    eligibleGroups.value = listImageStudioGroups(await fetchAvailableGroups())
+  } catch {
+    eligibleGroups.value = []
+    appStore.showError(t('imageStudio.errors.generic'))
+  }
+  selectedAutoGroupId.value = eligibleGroups.value[0]?.id ?? null
+  autoKeyDialog.value = eligibleGroups.value.length > 0 ? 'choose' : 'none'
+}
+
+function closeAutoKeyDialog(): void {
+  autoKeyDialog.value = 'closed'
+}
+
+/**
+ * 确认自动创建：按选中的候选分组建一个 Key（名称用页面标题），
+ * 成功后重新拉 Key、选中新 Key、拉模型列表并关闭弹窗；失败保留弹窗并原样提示。
+ */
+async function handleAutoCreate(): Promise<void> {
+  if (creatingKey.value) return
+  const group = eligibleGroups.value.find((candidate) => candidate.id === selectedAutoGroupId.value)
+  if (!group) return
+  creatingKey.value = true
+  try {
+    const key = await createImageStudioKey(group, t('imageStudio.title'))
+    appStore.showSuccess(t('imageStudio.autoKey.created'))
+    await loadKeys()
+    selectedKeyId.value = key.id
+    await loadModels()
+    autoKeyDialog.value = 'closed'
+  } catch (err) {
+    appStore.showError(err instanceof Error && err.message ? err.message : t('imageStudio.autoKey.failed'))
+  } finally {
+    creatingKey.value = false
   }
 }
 
@@ -261,9 +378,8 @@ async function loadModels(): Promise<void> {
 }
 
 onMounted(async () => {
-  await loadKeys()
-  // 用最新结果刷新侧边栏入口的显示开关。
-  void refreshImageStudioAccess(true)
+  const loaded = await loadKeys()
+  if (!loaded) return
   if (usableKeys.value.length > 0) {
     const storedRaw = localStorage.getItem(KEY_ID_STORAGE_KEY)
     const storedId = storedRaw !== null ? Number(storedRaw) : Number.NaN
@@ -273,6 +389,9 @@ onMounted(async () => {
         : null
     // ?? null：键上没有数字 id 时保持未选中，避免 undefined 流进 selectedKeyId
     selectedKeyId.value = restored ?? (usableKeys.value[0]?.id ?? null)
+  } else {
+    // 没有可用 Key：每次进页面弹窗询问一次是否自动创建
+    void prepareAutoKeyDialog()
   }
 })
 

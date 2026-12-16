@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, nextTick } from 'vue'
+import { nextTick } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import ImageStudioView from '../ImageStudioView.vue'
 import Select from '@/components/common/Select.vue'
@@ -40,21 +40,14 @@ const appStore = {
 }
 vi.mock('@/stores', () => ({ useAppStore: () => appStore }))
 
-const refreshMock = vi.fn(async () => true)
-vi.mock('@/composables/useImageStudioAccess', () => ({
-  useImageStudioAccess: () => ({
-    canUseImageStudio: computed(() => true),
-    imageStudioAccessLoaded: computed(() => true),
-    refreshImageStudioAccess: refreshMock
-  })
-}))
-
-// 保留真实的 ImageStudioGatewayError（view 里 instanceof 判断依赖它），只 mock 三个函数
+// 保留真实的 ImageStudioGatewayError（view 里 instanceof 判断依赖它），只 mock 五个函数
 vi.mock('@/api/imageStudio', async () => {
   const actual = await vi.importActual<typeof import('@/api/imageStudio')>('@/api/imageStudio')
   return {
     ...actual,
     fetchActiveApiKeys: vi.fn(),
+    fetchAvailableGroups: vi.fn(),
+    createImageStudioKey: vi.fn(),
     fetchGatewayModels: vi.fn(),
     postImageGeneration: vi.fn()
   }
