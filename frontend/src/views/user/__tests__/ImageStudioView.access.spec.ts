@@ -215,6 +215,48 @@ describe('ImageStudioView auto-create key dialog', () => {
     expect(createImageStudioKeyMock).not.toHaveBeenCalled()
   })
 
+  it('keeps the dialog closed and shows a generic error toast when loading groups fails', async () => {
+    fetchActiveApiKeysMock.mockResolvedValue([])
+    fetchAvailableGroupsMock.mockRejectedValue(new Error('network down'))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 取分组失败 ≠ 「这个实例没有生图分组」：弹窗保持关闭，只提示一次错误，空状态照常
+    expect(wrapper.find('[data-testid="studio-autokey-dialog"]').exists()).toBe(false)
+    expect(showError).toHaveBeenCalledTimes(1)
+    expect(showError).toHaveBeenCalledWith('imageStudio.errors.generic')
+    expect(createImageStudioKeyMock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('imageStudio.emptyKeys.title')
+    expect(wrapper.text()).not.toContain('imageStudio.autoKey.noneAvailable')
+    // 空状态的「自动创建」按钮保留，作为手动重试入口
+    expect(wrapper.get('[data-testid="studio-empty-auto-create"]').exists()).toBe(true)
+  })
+
+  it('ignores re-opening while a group fetch is already in flight', async () => {
+    fetchActiveApiKeysMock.mockResolvedValue([])
+    let resolveFetch!: (groups: Group[]) => void
+    fetchAvailableGroupsMock.mockImplementation(
+      () =>
+        new Promise<Group[]>((resolve) => {
+          resolveFetch = resolve
+        })
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 第一次请求还在途时再点一次：第二次调用被忽略
+    const autoCreate = wrapper.get('[data-testid="studio-empty-auto-create"]')
+    await autoCreate.trigger('click')
+    await autoCreate.trigger('click')
+    resolveFetch([eligibleGroup()])
+    await flushPromises()
+
+    expect(fetchAvailableGroupsMock).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-testid="studio-autokey-dialog"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('imageStudio.autoKey.message')
+    expect(createImageStudioKeyMock).not.toHaveBeenCalled()
+  })
+
   it('later: closes the dialog and shows the empty state; the auto-create button re-opens it and close works too', async () => {
     fetchActiveApiKeysMock.mockResolvedValue([])
     fetchAvailableGroupsMock.mockResolvedValue([eligibleGroup()])
