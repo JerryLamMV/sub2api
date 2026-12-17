@@ -161,5 +161,26 @@ func RegisterUserRoutes(
 			monitorV2.GET("/errors", h.ChannelMonitorV2.Errors)
 			monitorV2.GET("/users", h.ChannelMonitorV2.Users)
 		}
+
+		// 生图工作台（持久化任务队列、历史、图库与提示词模板库）
+		if h.ImageStudio != nil {
+			studio := authenticated.Group("/image-studio")
+			{
+				studio.POST("/jobs", panelRateLimiter.Heavy(), h.ImageStudio.CreateJob)
+				studio.GET("/jobs", h.ImageStudio.ListJobs)
+				studio.GET("/jobs/:id", h.ImageStudio.GetJob)
+				studio.POST("/jobs/:id/cancel", h.ImageStudio.CancelJob)
+				studio.DELETE("/jobs/:id", h.ImageStudio.DeleteJob)
+				studio.GET("/jobs/:id/inputs/:index", h.ImageStudio.GetJobInputFile)
+				studio.GET("/assets", h.ImageStudio.ListAssets)
+				studio.GET("/assets/:id/file", h.ImageStudio.GetAssetFile)
+				studio.DELETE("/assets/:id", h.ImageStudio.DeleteAsset)
+				studio.GET("/templates", h.ImageStudio.ListTemplates)
+				studio.POST("/templates", h.ImageStudio.CreateTemplate)
+				studio.PATCH("/templates/:id", h.ImageStudio.UpdateTemplate)
+				studio.DELETE("/templates/:id", h.ImageStudio.DeleteTemplate)
+				studio.POST("/templates/:id/use", h.ImageStudio.UseTemplate)
+			}
+		}
 	}
 }
