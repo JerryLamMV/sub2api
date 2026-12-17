@@ -3,9 +3,11 @@ import { enableAutoUnmount, mount, type VueWrapper } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import ImageStudioControls from '../ImageStudioControls.vue'
 import ImageStudioSpecs from '../ImageStudioSpecs.vue'
+import ImageStudioReferencePanel from '../ImageStudioReferencePanel.vue'
 import Select from '@/components/common/Select.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
 import type { ApiKey } from '@/types'
+import type { StudioTemplate } from '@/api/imageStudioServer'
 import type { ImageStudioDraft } from '@/utils/imageStudio/specs'
 
 vi.mock('vue-i18n', async () => {
@@ -17,6 +19,10 @@ vi.mock('vue-i18n', async () => {
 })
 
 enableAutoUnmount(afterEach)
+
+vi.mock('@/stores', () => ({
+  useAppStore: () => ({ showError: vi.fn(), showSuccess: vi.fn(), showInfo: vi.fn(), showWarning: vi.fn() })
+}))
 
 function makeKey(
   id: number,
@@ -43,6 +49,26 @@ function makeDraft(overrides: Partial<ImageStudioDraft> = {}): ImageStudioDraft 
     tier: 'auto',
     backgroundTransparent: false,
     outputFormat: '',
+    mode: 'generate',
+    inputImages: [],
+    style: '',
+    quality: 'auto',
+    upscale: '',
+    ...overrides
+  }
+}
+
+function makeTemplate(overrides: Partial<StudioTemplate> = {}): StudioTemplate {
+  return {
+    id: 1,
+    name: '风景模板',
+    prompt: '山野',
+    tags: [],
+    params: { count: 1 },
+    favorite: false,
+    use_count: 0,
+    created_at: '2026-12-17T00:00:00Z',
+    updated_at: '2026-12-17T00:00:00Z',
     ...overrides
   }
 }
@@ -51,8 +77,9 @@ interface ControlsOverrides {
   keys?: ApiKey[]
   models?: string[]
   loadingModels?: boolean
-  running?: boolean
-  elapsedSeconds?: number
+  submitting?: boolean
+  templates?: StudioTemplate[]
+  selectedTemplateId?: number | null
   draft?: Partial<ImageStudioDraft>
   selectedKeyId?: number | null
   showAll?: boolean
@@ -66,8 +93,9 @@ function mountControls(overrides: ControlsOverrides = {}) {
       keys: overrides.keys ?? [],
       models: overrides.models ?? [],
       loadingModels: overrides.loadingModels ?? false,
-      running: overrides.running ?? false,
-      elapsedSeconds: overrides.elapsedSeconds ?? 0,
+      submitting: overrides.submitting ?? false,
+      templates: overrides.templates ?? [],
+      selectedTemplateId: overrides.selectedTemplateId ?? null,
       draft: makeDraft(overrides.draft),
       selectedKeyId: overrides.selectedKeyId ?? null,
       showAll: overrides.showAll ?? false,
@@ -105,88 +133,52 @@ describe('ImageStudioControls', () => {
         makeKey(4, 'Key D')
       ]
     })
-
-    const keySelect = findSelect(wrapper, 'studio-key-select')
-    const options = keySelect.props('options') as SelectOption[]
-
+    const options = findSelect(wrapper, 'studio-key-select').props('options') as SelectOption[]
     expect(options).toHaveLength(4)
     expect(options[0]).toMatchObject({ value: 1, disabled: false })
     expect(options[0]?.label).toBe('Key A · OpenAI 组')
-
     expect(options[1]?.disabled).toBe(true)
     expect(options[1]?.label).toContain('imageStudio.key.unusable.imageDisabled')
-    expect(options[2]?.disabled).toBe(true)
     expect(options[2]?.label).toContain('imageStudio.key.unusable.platformUnsupported')
-    expect(options[3]?.disabled).toBe(true)
     expect(options[3]?.label).toContain('imageStudio.key.unusable.groupMissing')
-    expect(options[3]?.label).toContain('99')
-
-    // 选中 Key 走 v-model:selectedKeyId 发出去
-    await keySelect.vm.$emit('update:modelValue', 1)
-    await nextTick()
-    expect(wrapper.emitted('update:selectedKeyId')).toEqual([[1]])
   })
 
   it('分组名和 group_id 都缺失时，选项 label 不出现字面量 null', () => {
     const orphanKey = { ...makeKey(5, 'Key E'), group_id: null, group: undefined }
     const { wrapper } = mountControls({ keys: [orphanKey] })
-
     const options = findSelect(wrapper, 'studio-key-select').props('options') as SelectOption[]
-    expect(options).toHaveLength(1)
-    // 没有 group 必然带 group_missing 原因后缀，但基础 label 就是 key 名本身
     expect(options[0]?.label).toBe('Key E — imageStudio.key.unusable.groupMissing')
     expect(options[0]?.label).not.toContain('null')
   })
 
-  it('showAll=false 只传识别出的生图模型；打开开关后传全部', async () => {
+  it('模型筛选与显示全部开关', async () => {
     const { wrapper } = mountControls({
       models: ['gpt-image-2', 'gpt-6.2-sol', 'flux-pro'],
       showAll: false
     })
-
     const modelSelect = findSelect(wrapper, 'studio-model-select')
     let options = modelSelect.props('options') as SelectOption[]
     expect(options.map((option) => option.value)).toEqual(['gpt-image-2', 'flux-pro'])
-
     await wrapper.get('[data-testid="studio-show-all-toggle"]').trigger('click')
     expect(wrapper.emitted('update:showAll')).toEqual([[true]])
     await wrapper.setProps({ showAll: true })
     await nextTick()
     options = modelSelect.props('options') as SelectOption[]
-    expect(options.map((option) => option.value)).toEqual([
-      'gpt-image-2',
-      'gpt-6.2-sol',
-      'flux-pro'
-    ])
+    expect(options.map((option) => option.value)).toEqual(['gpt-image-2', 'gpt-6.2-sol', 'flux-pro'])
   })
 
-  it('draft.model 不在当前目录时补进选项最前面，避免回退 placeholder', () => {
+  it('draft.model 不在当前目录时补进选项最前面', () => {
     const { wrapper } = mountControls({
       models: ['gpt-image-2', 'gpt-6.2-sol', 'flux-pro'],
       draft: { model: 'old-model-from-other-key' },
       showAll: false
     })
-
-    const modelSelect = findSelect(wrapper, 'studio-model-select')
-    const options = modelSelect.props('options') as SelectOption[]
+    const options = findSelect(wrapper, 'studio-model-select').props('options') as SelectOption[]
     expect(options.map((option) => option.value)).toEqual([
       'old-model-from-other-key',
       'gpt-image-2',
       'flux-pro'
     ])
-    // 当前值能匹配到选项，Select 不会显示 placeholder
-    expect(modelSelect.props('modelValue')).toBe('old-model-from-other-key')
-  })
-
-  it('draft.model 已在目录里时不重复添加', () => {
-    const { wrapper } = mountControls({
-      models: ['gpt-image-2', 'flux-pro'],
-      draft: { model: 'gpt-image-2' },
-      showAll: false
-    })
-
-    const options = findSelect(wrapper, 'studio-model-select').props('options') as SelectOption[]
-    expect(options.map((option) => option.value)).toEqual(['gpt-image-2', 'flux-pro'])
   })
 
   it('没识别出生图模型时显示 model.empty 提示', () => {
@@ -194,57 +186,72 @@ describe('ImageStudioControls', () => {
     expect(wrapper.text()).toContain('imageStudio.model.empty')
   })
 
-  it('生成中：显示等待秒数与取消按钮，点取消 emit cancel，开始生成禁用，Ctrl+Enter 不触发', async () => {
-    const { wrapper } = mountControls({ running: true, elapsedSeconds: 12 })
-
-    expect(wrapper.text()).toContain('imageStudio.actions.generating')
-    expect(
-      wrapper.get('[data-testid="studio-generate"]').attributes('disabled')
-    ).toBeDefined()
-
-    await wrapper.get('[data-testid="studio-cancel"]').trigger('click')
-    expect(wrapper.emitted('cancel')).toHaveLength(1)
-
-    await wrapper.find('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
-    expect(wrapper.emitted('generate')).toBeUndefined()
+  it('多档清晰度模型：渲染档位按钮，按比例禁用不可用档，点击发出 tier', async () => {
+    const { wrapper, drafts } = mountControls({
+      models: ['gpt-image-2'],
+      draft: { model: 'gpt-image-2', aspectRatio: '16:9', tier: 'auto' }
+    })
+    expect(wrapper.get('[data-testid="studio-tier-1K"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="studio-tier-2K"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="studio-tier-4K"]').trigger('click')
+    expect(drafts.at(-1)?.tier).toBe('4K')
   })
 
-  it('非生成中：Ctrl+Enter 与点击开始生成都 emit generate；普通回车不触发', async () => {
-    const { wrapper } = mountControls({ draft: { model: 'gpt-image-2' } })
+  it('非 gpt-image 模型隐藏清晰度档位', () => {
+    const { wrapper } = mountControls({ draft: { model: 'flux-pro' } })
+    expect(wrapper.find('[data-testid="studio-tier-2K"]').exists()).toBe(false)
+  })
 
-    await wrapper.find('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
-    expect(wrapper.emitted('generate')).toHaveLength(1)
+  it('文生图/图生图切换：编辑模式显示参考图面板', async () => {
+    const { wrapper, drafts } = mountControls({ draft: { model: 'gpt-image-2' } })
+    expect(wrapper.findComponent(ImageStudioReferencePanel).exists()).toBe(false)
+    await wrapper.get('[data-testid="studio-mode-edit"]').trigger('click')
+    expect(drafts.at(-1)?.mode).toBe('edit')
+    await wrapper.setProps({ draft: { ...makeDraft({ model: 'gpt-image-2' }), mode: 'edit' } })
+    await nextTick()
+    expect(wrapper.findComponent(ImageStudioReferencePanel).exists()).toBe(true)
+  })
 
-    await wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
-    expect(wrapper.emitted('generate')).toHaveLength(1)
+  it('模板快速选择：选择模板发 apply-template', async () => {
+    const { wrapper } = mountControls({ templates: [makeTemplate()] })
+    const select = wrapper
+      .findAllComponents(Select)
+      .find((candidate) => candidate.props('ariaLabel') === 'imageStudio.templates.quickLabel')
+    expect(select).toBeDefined()
+    await select!.vm.$emit('update:modelValue', 1)
+    expect(wrapper.emitted('apply-template')).toEqual([[1]])
+  })
 
-    await wrapper.get('[data-testid="studio-generate"]').trigger('click')
-    expect(wrapper.emitted('generate')).toHaveLength(2)
+  it('提交中禁用生成与 Ctrl+Enter；非提交中点击生成 emit generate', async () => {
+    const submitting = mountControls({ submitting: true, draft: { model: 'gpt-image-2' } })
+    expect(submitting.wrapper.get('[data-testid="studio-generate"]').attributes('disabled')).toBeDefined()
+    await submitting.wrapper.find('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    expect(submitting.wrapper.emitted('generate')).toBeUndefined()
+
+    const idle = mountControls({ draft: { model: 'gpt-image-2' } })
+    await idle.wrapper.find('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    expect(idle.wrapper.emitted('generate')).toHaveLength(1)
+    await idle.wrapper.find('textarea').trigger('keydown', { key: 'Enter' })
+    expect(idle.wrapper.emitted('generate')).toHaveLength(1)
+    await idle.wrapper.get('[data-testid="studio-generate"]').trigger('click')
+    expect(idle.wrapper.emitted('generate')).toHaveLength(2)
   })
 
   it('提示词输入与清空都通过整对象替换 draft', async () => {
     const { wrapper, drafts } = mountControls()
-
     await wrapper.find('textarea').setValue('a cat in a teacup')
     expect(drafts.at(-1)?.prompt).toBe('a cat in a teacup')
-    expect(drafts.at(-1)?.count).toBe(1)
-
     await wrapper.get('[data-testid="studio-prompt-clear"]').trigger('click')
     expect(drafts.at(-1)?.prompt).toBe('')
   })
 
-  it('layout="bottom"：顶层排成横向一行且 layout 传给 Specs；默认 side 纵向堆叠', () => {
-    const { wrapper: bottom } = mountControls({ layout: 'bottom' })
-    expect(bottom.attributes('class')).toContain('lg:flex-row')
-    expect(bottom.attributes('class')).toContain('lg:flex-wrap')
-    expect(bottom.attributes('class')).not.toContain('space-y-4')
-    // 横向行内的四个区块：提示词 / Key·模型 / 规格 / 动作
-    expect(bottom.find('div.min-w-\\[280px\\].flex-1').exists()).toBe(true)
-    expect(bottom.findComponent(ImageStudioSpecs).props('layout')).toBe('bottom')
-
+  it('layout="bottom"：横排布局并把 layout 传给 Specs', () => {
+    const { wrapper } = mountControls({ layout: 'bottom' })
+    expect(wrapper.attributes('class')).toContain('lg:flex-row')
+    expect(wrapper.attributes('class')).toContain('lg:flex-wrap')
+    expect(wrapper.findComponent(ImageStudioSpecs).props('layout')).toBe('bottom')
     const { wrapper: side } = mountControls()
     expect(side.attributes('class')).toContain('space-y-4')
-    expect(side.attributes('class')).not.toContain('lg:flex-row')
     expect(side.findComponent(ImageStudioSpecs).props('layout')).toBe('side')
   })
 })

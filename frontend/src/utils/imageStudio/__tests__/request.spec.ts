@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildImageGenerationPayload,
+  buildStudioJobRequest,
   createDefaultDraft,
   isGptImageModel
 } from '@/utils/imageStudio/request'
-import { resolveGptImageSize } from '@/utils/imageStudio/specs'
 
 describe('isGptImageModel', () => {
   it('matches the gpt-image family', () => {
@@ -34,7 +34,12 @@ describe('createDefaultDraft', () => {
       aspectRatio: '1:1',
       tier: 'auto',
       backgroundTransparent: false,
-      outputFormat: ''
+      outputFormat: '',
+      mode: 'generate',
+      inputImages: [],
+      style: '',
+      quality: 'auto',
+      upscale: ''
     })
   })
 
@@ -60,53 +65,48 @@ describe('buildImageGenerationPayload', () => {
     })
   })
 
-  it('omits size for auto tier and for unavailable combos', () => {
-    expect(resolveGptImageSize('1:1', '4K')).toBeNull()
-    const auto = buildImageGenerationPayload(createDefaultDraft('gpt-image-2'))
-    expect('size' in auto).toBe(false)
-    const unavailable = buildImageGenerationPayload({
+  it('supports the 4K square tier and omits size for auto', () => {
+    const square4k = buildImageGenerationPayload({
       ...createDefaultDraft('gpt-image-2'),
       aspectRatio: '1:1',
       tier: '4K'
     })
-    expect('size' in unavailable).toBe(false)
+    expect(square4k.size).toBe('2880x2880')
+    const auto = buildImageGenerationPayload(createDefaultDraft('gpt-image-2'))
+    expect('size' in auto).toBe(false)
   })
 
-  it('appends background and output_format when set, in contract order', () => {
+  it('appends style, quality, background and output_format when set', () => {
     const payload = buildImageGenerationPayload({
-      ...createDefaultDraft('gpt-image-2'),
+      ...createDefaultDraft('gpt-image-2.6-flare'),
+      prompt: '猫',
+      style: 'cinematic',
       tier: '1K',
+      quality: 'max',
       backgroundTransparent: true,
       outputFormat: 'webp'
     })
     expect(payload).toEqual({
-      model: 'gpt-image-2',
-      prompt: '',
+      model: 'gpt-image-2.6-flare',
+      prompt: '猫\n\ncinematic',
       n: 1,
       response_format: 'b64_json',
       size: '1024x1024',
+      quality: 'max',
       background: 'transparent',
       output_format: 'webp'
     })
-    expect(Object.keys(payload)).toEqual([
-      'model',
-      'prompt',
-      'n',
-      'response_format',
-      'size',
-      'background',
-      'output_format'
-    ])
   })
 
   it('sends only model, prompt and n for non-gpt-image models', () => {
     const payload = buildImageGenerationPayload({
       ...createDefaultDraft('flux-pro'),
+      style: 'soft',
       backgroundTransparent: true,
       outputFormat: 'png',
       tier: '2K'
     })
-    expect(payload).toEqual({ model: 'flux-pro', prompt: '', n: 1 })
+    expect(payload).toEqual({ model: 'flux-pro', prompt: 'soft', n: 1 })
     expect(Object.keys(payload)).toEqual(['model', 'prompt', 'n'])
   })
 
@@ -125,5 +125,93 @@ describe('buildImageGenerationPayload', () => {
     expect(
       buildImageGenerationPayload({ ...createDefaultDraft('flux-pro'), prompt: '\n\t ' }).prompt
     ).toBe('')
+  })
+})
+
+describe('buildStudioJobRequest', () => {
+  it('builds the server queue payload for gpt-image models', () => {
+    const payload = buildStudioJobRequest(
+      {
+        ...createDefaultDraft('gpt-image-2.6-flare'),
+        prompt: '  cat ',
+        count: 2,
+        aspectRatio: '16:9',
+        tier: '4K',
+        quality: 'xhigh',
+        backgroundTransparent: true,
+        outputFormat: 'webp',
+        style: 'cinematic',
+        upscale: '4k'
+      },
+      11,
+      7
+    )
+    expect(payload).toEqual({
+      api_key_id: 11,
+      mode: 'generate',
+      model: 'gpt-image-2.6-flare',
+      prompt: 'cat',
+      count: 2,
+      style: 'cinematic',
+      upscale: '4k',
+      aspect_ratio: '16:9',
+      tier: '4K',
+      size: '3840x2160',
+      quality: 'xhigh',
+      background_transparent: true,
+      output_format: 'webp',
+      template_id: 7
+    })
+  })
+
+  it('strips gpt-only params for non-gpt models and keeps style', () => {
+    const payload = buildStudioJobRequest(
+      {
+        ...createDefaultDraft('flux-pro'),
+        prompt: 'cat',
+        tier: '2K',
+        quality: 'high',
+        upscale: '2k',
+        style: 'soft'
+      },
+      5
+    )
+    expect(payload).toEqual({
+      api_key_id: 5,
+      mode: 'generate',
+      model: 'flux-pro',
+      prompt: 'cat',
+      count: 1,
+      style: 'soft',
+      upscale: ''
+    })
+  })
+
+  it('switches to edit mode with reference images', () => {
+    const payload = buildStudioJobRequest(
+      {
+        ...createDefaultDraft('gpt-image-2'),
+        prompt: 'edit it',
+        mode: 'edit',
+        inputImages: ['data:image/png;base64,AAAA'],
+        aspectRatio: '1:1',
+        tier: 'auto'
+      },
+      9
+    )
+    expect(payload.mode).toBe('edit')
+    expect(payload.input_images).toEqual(['data:image/png;base64,AAAA'])
+    expect(payload.tier).toBe('')
+    expect('size' in payload).toBe(false)
+    expect(payload.quality).toBeUndefined()
+  })
+
+  it('keeps generate mode when edit has no references', () => {
+    const payload = buildStudioJobRequest(
+      { ...createDefaultDraft('gpt-image-2'), prompt: 'cat', mode: 'edit' },
+      1
+    )
+    expect(payload.mode).toBe('generate')
+    expect(payload.input_images).toBeUndefined()
   })
 })

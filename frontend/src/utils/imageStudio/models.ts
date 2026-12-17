@@ -41,3 +41,19 @@ export const parseModelCatalog = (body: unknown): string[] => {
 
 export const filterImageModels = (ids: string[], showAll: boolean): string[] =>
   showAll ? [...ids] : ids.filter((id) => isImageGenerationModel(id))
+
+export const IMAGE_SIZE_TIERS = ['1k', '2k', '4k'] as const
+export type ImageModelTier = (typeof IMAGE_SIZE_TIERS)[number]
+
+export const splitImageModelTier = (model: string): { baseModel: string; tier: ImageModelTier | null } => {
+  const trimmed = model.trim()
+  const lower = trimmed.toLowerCase()
+  if (lower.endsWith('-2k')) return { baseModel: trimmed.slice(0, -3), tier: '2k' }
+  if (lower.endsWith('-4k')) return { baseModel: trimmed.slice(0, -3), tier: '4k' }
+  return { baseModel: trimmed, tier: null }
+}
+
+export const composeImageModelTier = (baseModel: string, tier: ImageModelTier): string => {
+  const base = splitImageModelTier(baseModel).baseModel
+  return tier === '1k' ? base : `${base}-${tier}`
+}
