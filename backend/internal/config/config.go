@@ -109,6 +109,7 @@ type Config struct {
 	Idempotency             IdempotencyConfig             `mapstructure:"idempotency"`
 	BatchImage              BatchImageConfig              `mapstructure:"batch_image"`
 	ImageStorage            ImageStorageConfig            `mapstructure:"image_storage"`
+	ImageStudio             ImageStudioConfig             `mapstructure:"image_studio"`
 	Plugins                 PluginConfig                  `mapstructure:"plugins"`
 
 	// Enforce only API-key spending windows in simple mode.
@@ -334,6 +335,21 @@ type ImageStorageConfig struct {
 	PublicBaseURL   string `mapstructure:"public_base_url"`      // 配了则返回 public_base_url/key 直链；否则 presigned
 	PresignExpiry   int    `mapstructure:"presign_expiry_hours"` // public_base_url 为空时的 presigned 过期时长(小时)
 	MaxDownloadByte int64  `mapstructure:"max_download_bytes"`   // 下载上游 url 图片的字节上限
+}
+
+// ImageStudioConfig 控制用户端生图工作台（/studio）的持久化任务队列与本地资产存储。
+// StorageDir 留空时使用 <data dir>/image-studio（默认 ./data/image-studio）。
+// Workers 为进程内任务执行并发数；0 表示不启动执行器（任务保持排队）。
+type ImageStudioConfig struct {
+	StorageDir             string `mapstructure:"storage_dir"`
+	Workers                int    `mapstructure:"workers"`
+	MaxQueuedPerUser       int    `mapstructure:"max_queued_per_user"`
+	JobTimeoutSeconds      int    `mapstructure:"job_timeout_seconds"`
+	LeaseSeconds           int    `mapstructure:"lease_seconds"`
+	MaxReferenceImages     int    `mapstructure:"max_reference_images"`
+	MaxReferenceBytes      int64  `mapstructure:"max_reference_bytes"`
+	MaxTotalReferenceBytes int64  `mapstructure:"max_total_reference_bytes"`
+	MaxAssetBytes          int64  `mapstructure:"max_asset_bytes"`
 }
 
 // IsConfigured 检查对象存储必要字段是否已配置
@@ -2483,6 +2499,17 @@ func setDefaults() {
 	viper.SetDefault("pricing.override_file", "")
 	viper.SetDefault("pricing.update_interval_hours", 24)
 	viper.SetDefault("pricing.hash_check_interval_minutes", 10)
+
+	// Image Studio（生图工作台持久化队列）
+	viper.SetDefault("image_studio.storage_dir", "")
+	viper.SetDefault("image_studio.workers", 2)
+	viper.SetDefault("image_studio.max_queued_per_user", 10)
+	viper.SetDefault("image_studio.job_timeout_seconds", 1800)
+	viper.SetDefault("image_studio.lease_seconds", 120)
+	viper.SetDefault("image_studio.max_reference_images", 4)
+	viper.SetDefault("image_studio.max_reference_bytes", int64(20*1024*1024))
+	viper.SetDefault("image_studio.max_total_reference_bytes", int64(32*1024*1024))
+	viper.SetDefault("image_studio.max_asset_bytes", int64(64*1024*1024))
 
 	// 本地进程插件。插件必须由管理员手动上传，项目默认不携带任何插件能力。
 	viper.SetDefault("plugins.data_dir", "")
