@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <div class="mx-auto max-w-7xl space-y-6">
-      <!-- Page header + 面板布局切换 -->
+      <!-- Page header -->
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 class="text-xl font-semibold text-gray-900 dark:text-gray-100">
@@ -12,7 +12,7 @@
           </p>
         </div>
         <div
-          v-if="!keysLoading && usableKeys.length > 0"
+          v-if="activeTab === 'studio' && !keysLoading && usableKeys.length > 0"
           class="flex items-center gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-dark-700 dark:bg-dark-800"
         >
           <button
@@ -36,7 +36,7 @@
         </div>
       </div>
 
-      <!-- 没有可用 Key：整页空状态（弹窗被「暂不」关掉后从这里重新打开） -->
+      <!-- 没有可用 Key：整页空状态 -->
       <EmptyState
         v-if="!keysLoading && usableKeys.length === 0"
         :title="t('imageStudio.emptyKeys.title')"
@@ -66,55 +66,325 @@
         />
       </div>
 
-      <!-- 工作区：宽屏面板在左 / 画廊在右；底部模式面板贴底整行 -->
-      <div
-        v-else
-        class="flex flex-col gap-6 lg:gap-8"
-        :class="panelMode === 'bottom' ? '' : 'lg:flex-row'"
-      >
-        <aside
-          class="card space-y-4 p-4 md:p-6"
-          :class="panelMode === 'bottom' ? 'lg:order-2 lg:w-full' : 'lg:w-[360px] lg:flex-shrink-0'"
+      <template v-else>
+        <!-- 标签页导航 -->
+        <div class="flex flex-wrap gap-1 rounded-xl border border-gray-200 bg-white p-1 dark:border-dark-700 dark:bg-dark-800">
+          <button
+            v-for="tab in studioTabs"
+            :key="tab"
+            type="button"
+            :data-testid="`studio-tab-${tab}`"
+            class="rounded-lg px-3 py-1.5 text-sm transition-colors"
+            :class="activeTab === tab
+              ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/20 dark:text-primary-300'
+              : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-gray-100'"
+            :aria-current="activeTab === tab ? 'page' : undefined"
+            @click="setTab(tab)"
+          >
+            {{ t(`imageStudio.tabs.${tab}`) }}
+          </button>
+        </div>
+
+        <!-- 工作台 -->
+        <div
+          v-if="activeTab === 'studio'"
+          class="flex flex-col gap-6 lg:gap-8"
+          :class="panelMode === 'bottom' ? '' : 'lg:flex-row'"
         >
-          <ImageStudioControls
-            v-model:draft="draft"
-            v-model:selected-key-id="selectedKeyId"
-            v-model:show-all="showAllModels"
-            :keys="keys"
-            :models="models"
-            :loading-models="loadingModels"
-            :running="running"
-            :elapsed-seconds="elapsedSeconds"
-            :layout="panelMode"
-            @generate="handleGenerate()"
-            @cancel="handleCancel"
-          />
-        </aside>
-        <section
-          class="min-w-0"
-          :class="panelMode === 'bottom' ? 'lg:order-1' : 'lg:flex-1'"
-        >
+          <aside
+            class="card space-y-4 p-4 md:p-6"
+            :class="panelMode === 'bottom' ? 'lg:order-2 lg:w-full' : 'lg:w-[380px] lg:flex-shrink-0'"
+          >
+            <ImageStudioControls
+              v-model:draft="draft"
+              v-model:selected-key-id="selectedKeyId"
+              v-model:show-all="showAllModels"
+              :keys="keys"
+              :models="models"
+              :loading-models="loadingModels"
+              :submitting="submitting"
+              :templates="templates"
+              :selected-template-id="selectedTemplateId"
+              :layout="panelMode"
+              @generate="handleGenerate"
+              @apply-template="handleApplyTemplateById"
+              @pick-gallery="openGalleryPicker"
+            />
+          </aside>
+
+          <section
+            class="min-w-0 space-y-4"
+            :class="panelMode === 'bottom' ? 'lg:order-1' : 'lg:flex-1'"
+          >
+            <!-- 生成队列 -->
+            <div v-if="activeJobs.length > 0" class="card space-y-2 p-4" data-testid="studio-queue">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-gray-900 dark:text-gray-100">
+                  {{ t('imageStudio.queue.title') }}
+                  <span class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">
+                    {{ t('imageStudio.queue.activeCount', { count: activeJobs.length }) }}
+                  </span>
+                </h2>
+                <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('imageStudio.queue.waitHint') }}</span>
+              </div>
+              <div
+                v-for="job in activeJobs"
+                :key="job.id"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-100 px-3 py-2 dark:border-dark-700"
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-2">
+                  <Icon name="refresh" size="sm" class="animate-spin text-primary-500" />
+                  <span class="rounded-md bg-blue-50 px-2 py-0.5 text-xs text-blue-700 dark:bg-blue-900/20 dark:text-blue-300">
+                    {{ t(`imageStudio.queue.${job.status === 'running' ? 'running' : 'queued'}`) }}
+                  </span>
+                  <span class="truncate text-sm text-gray-700 dark:text-gray-200" :title="job.prompt">
+                    {{ job.prompt }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="studio-queue-cancel"
+                  @click="handleCancelJob(job)"
+                >
+                  {{ t('imageStudio.queue.cancel') }}
+                </button>
+              </div>
+            </div>
+
+            <!-- 当前结果 -->
+            <div v-if="!focusedJob" class="card flex flex-col items-center justify-center gap-2 p-12 text-center">
+              <Icon name="sparkles" size="lg" class="text-gray-300 dark:text-dark-500" />
+              <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+                {{ t('imageStudio.gallery.noResultsYet') }}
+              </h2>
+              <p class="text-sm text-gray-500 dark:text-gray-400">
+                {{ t('imageStudio.gallery.emptyHint') }}
+              </p>
+            </div>
+            <template v-else>
+              <div
+                v-if="focusedJob.status === 'queued' || focusedJob.status === 'running'"
+                class="card flex flex-col items-center justify-center gap-3 p-12 text-center"
+                data-testid="studio-focused-pending"
+              >
+                <Icon name="refresh" size="lg" class="animate-spin text-primary-500" />
+                <p class="text-sm font-medium text-gray-800 dark:text-gray-100">
+                  {{ t(`imageStudio.queue.${focusedJob.status === 'running' ? 'running' : 'queued'}`) }}
+                </p>
+                <p class="max-w-lg truncate text-xs text-gray-500 dark:text-gray-400" :title="focusedJob.prompt">
+                  {{ focusedJob.prompt }}
+                </p>
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  data-testid="studio-focused-cancel"
+                  @click="handleCancelJob(focusedJob)"
+                >
+                  {{ t('imageStudio.queue.cancel') }}
+                </button>
+              </div>
+
+              <div v-else-if="focusedJob.status === 'failed'" class="card space-y-3 p-6" data-testid="studio-focused-failed">
+                <div class="flex items-center gap-2 text-red-600 dark:text-red-300">
+                  <Icon name="exclamationTriangle" size="md" />
+                  <span class="text-sm font-medium">{{ t('imageStudio.gallery.failed') }}</span>
+                </div>
+                <p class="whitespace-pre-wrap break-words text-sm text-red-600 dark:text-red-300">
+                  {{ focusedJob.error_message || t('imageStudio.errors.generic') }}
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <button type="button" class="btn btn-secondary btn-sm" @click="handleRetryJob(focusedJob)">
+                    {{ t('imageStudio.actions.retry') }}
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" @click="handleReuseJob(focusedJob)">
+                    {{ t('imageStudio.actions.reuse') }}
+                  </button>
+                </div>
+              </div>
+
+              <div v-else-if="focusedJob.status === 'canceled'" class="card space-y-3 p-6" data-testid="studio-focused-canceled">
+                <p class="text-sm text-gray-600 dark:text-gray-300">
+                  {{ t('imageStudio.history.status.canceled') }}
+                </p>
+                <button type="button" class="btn btn-secondary btn-sm" @click="handleReuseJob(focusedJob)">
+                  {{ t('imageStudio.actions.reuse') }}
+                </button>
+              </div>
+
+              <template v-else>
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+                    {{ t('imageStudio.gallery.title') }}
+                    <span class="ml-1 text-xs font-normal text-gray-500 dark:text-gray-400">
+                      {{ t('imageStudio.gallery.resultsCount', { count: focusedAssets.length }) }}
+                    </span>
+                  </h2>
+                  <span class="text-xs text-gray-500 dark:text-gray-400">{{ focusedJob.model }}</span>
+                </div>
+                <p v-if="focusedJob.warning" class="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
+                  {{ focusedJob.warning }}
+                </p>
+                <ImageStudioGallery
+                  :assets="focusedAssets"
+                  :urls="assetUrls"
+                  :empty-text="t('imageStudio.gallery.noResultsYet')"
+                  @preview="(index) => openPreview(focusedAssets, index)"
+                  @download="handleDownloadAsset"
+                  @copy-prompt="handleCopyAssetPrompt"
+                  @copy-image="handleCopyAssetImage"
+                  @reuse="handleAssetReuse"
+                  @use-reference="handleAssetUseReference"
+                  @delete="handleDeleteAsset"
+                />
+              </template>
+            </template>
+          </section>
+        </div>
+
+        <!-- 任务历史 -->
+        <ImageStudioHistory
+          v-else-if="activeTab === 'history'"
+          :jobs="historyJobs"
+          :urls="assetUrls"
+          :loading="historyLoading"
+          :total="historyTotal"
+          :page="historyPage"
+          :pages="historyPages"
+          :status="historyStatus"
+          :query="historyQuery"
+          @refresh="loadHistory()"
+          @update:status="setHistoryStatus"
+          @update:query="setHistoryQuery"
+          @update:page="setHistoryPage"
+          @cancel="handleCancelJob"
+          @delete="handleDeleteJob"
+          @reuse="handleReuseJob"
+          @retry="handleRetryJob"
+          @focus="handleFocusJob"
+          @preview="handleHistoryPreview"
+        />
+
+        <!-- 图库 -->
+        <div v-else-if="activeTab === 'gallery'" class="space-y-4">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+                {{ t('imageStudio.tabs.gallery') }}
+              </h2>
+              <p class="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
+                {{ t('imageStudio.gallery.resultsCount', { count: galleryTotal }) }}
+              </p>
+            </div>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              data-testid="studio-gallery-refresh"
+              :disabled="galleryLoading"
+              @click="loadGallery()"
+            >
+              <Icon name="refresh" size="sm" class="mr-1" :class="galleryLoading ? 'animate-spin' : ''" />
+              {{ t('imageStudio.actions.refresh') }}
+            </button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              v-model="galleryQueryInput"
+              type="search"
+              class="input w-64 max-w-full"
+              data-testid="studio-gallery-search"
+              :placeholder="t('imageStudio.history.searchPlaceholder')"
+              @keydown.enter="setGalleryQuery"
+              @blur="setGalleryQuery"
+            />
+            <Select
+              :model-value="galleryOrientation"
+              :options="orientationOptions"
+              :aria-label="t('imageStudio.gallery.filters.orientation')"
+              @update:model-value="setGalleryOrientation"
+            />
+            <Select
+              :model-value="galleryModel"
+              :options="galleryModelOptions"
+              :aria-label="t('imageStudio.gallery.filters.model')"
+              @update:model-value="setGalleryModel"
+            />
+          </div>
           <ImageStudioGallery
-            :items="items"
-            :selected-ids="selectedIds"
-            :preview-index="previewIndex"
-            @update:selected-ids="selectedIds = $event"
-            @update:preview-index="previewIndex = $event"
-            @delete="handleDeleteItem"
-            @clear="handleClearGallery"
-            @reuse="handleReuse"
-            @retry="handleRetry"
-            @copy-prompt="handleCopyPrompt"
-            @copy-image="handleCopyImage"
+            :assets="galleryAssets"
+            :urls="assetUrls"
+            :loading="galleryLoading"
+            :empty-text="t('imageStudio.gallery.noResultsYet')"
+            :empty-hint="t('imageStudio.gallery.emptyHint')"
+            @preview="(index) => openPreview(galleryAssets, index)"
+            @download="handleDownloadAsset"
+            @copy-prompt="handleCopyAssetPrompt"
+            @copy-image="handleCopyAssetImage"
+            @reuse="handleAssetReuse"
+            @use-reference="handleAssetUseReference"
+            @delete="handleDeleteAsset"
           />
-        </section>
-      </div>
+          <div
+            v-if="galleryPages > 1 || galleryTotal > 0"
+            class="flex items-center justify-between gap-3 text-sm text-gray-500 dark:text-gray-400"
+          >
+            <span>{{ t('imageStudio.pagination.total', { total: galleryTotal }) }}</span>
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="galleryPage <= 1 || galleryLoading"
+                @click="setGalleryPage(galleryPage - 1)"
+              >
+                {{ t('imageStudio.pagination.prev') }}
+              </button>
+              <span>{{ t('imageStudio.pagination.page', { page: galleryPage, pages: Math.max(1, galleryPages) }) }}</span>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                :disabled="galleryPage >= galleryPages || galleryLoading"
+                @click="setGalleryPage(galleryPage + 1)"
+              >
+                {{ t('imageStudio.pagination.next') }}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 提示词模板库 -->
+        <ImageStudioTemplates
+          v-else-if="activeTab === 'templates'"
+          :templates="templates"
+          :loading="templatesLoading"
+          @create="openCreateTemplate"
+          @edit="openEditTemplate"
+          @delete="handleTemplateDelete"
+          @duplicate="handleTemplateDuplicate"
+          @toggle-favorite="handleTemplateToggleFavorite"
+          @apply="handleApplyTemplate"
+          @apply-starter="handleApplyStarter"
+          @save-starter="handleSaveStarter"
+        />
+      </template>
 
       <ImageStudioPreviewDialog
-        :items="items"
+        :assets="previewAssets"
+        :urls="assetUrls"
         :index="previewIndex"
         @close="previewIndex = null"
         @update:index="previewIndex = $event"
+        @download="handleDownloadAsset"
+        @copy-prompt="handleCopyAssetPrompt"
+        @use-reference="handleAssetUseReference"
+      />
+
+      <ImageStudioTemplateDialog
+        :show="templateDialogOpen"
+        :template="editingTemplate"
+        :models="models"
+        :saving="savingTemplate"
+        @close="templateDialogOpen = false"
+        @submit="handleTemplateSubmit"
       />
 
       <!-- 没有可用 Key：弹窗询问是否自动创建一个生图 Key -->
@@ -166,102 +436,120 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
 import Select from '@/components/common/Select.vue'
 import type { SelectOption } from '@/components/common/Select.vue'
+import Icon from '@/components/icons/Icon.vue'
 import ImageStudioControls from '@/components/imageStudio/ImageStudioControls.vue'
 import ImageStudioGallery from '@/components/imageStudio/ImageStudioGallery.vue'
+import ImageStudioHistory from '@/components/imageStudio/ImageStudioHistory.vue'
 import ImageStudioPreviewDialog from '@/components/imageStudio/ImageStudioPreviewDialog.vue'
-import type { GalleryItem } from '@/components/imageStudio/ImageStudioGallery.vue'
+import ImageStudioTemplateDialog from '@/components/imageStudio/ImageStudioTemplateDialog.vue'
+import ImageStudioTemplates from '@/components/imageStudio/ImageStudioTemplates.vue'
 import {
   createImageStudioKey,
   fetchActiveApiKeys,
   fetchAvailableGroups,
-  fetchGatewayModels,
-  postImageGeneration,
-  ImageStudioGatewayError
+  fetchGatewayModels
 } from '@/api/imageStudio'
 import {
-  dataUrlToBlob,
-  fetchImageAsBlob,
-  parseImageGenerationResponse
-} from '@/utils/imageStudio/response'
-import type { ParsedImage } from '@/utils/imageStudio/response'
-import { buildImageGenerationPayload, createDefaultDraft } from '@/utils/imageStudio/request'
-import { clampImageCount } from '@/utils/imageStudio/specs'
-import type { ImageOutputFormat, ImageStudioDraft } from '@/utils/imageStudio/specs'
+  cancelStudioJob,
+  createStudioJob,
+  createStudioTemplate,
+  deleteStudioAsset,
+  deleteStudioJob,
+  deleteStudioTemplate,
+  fetchStudioAssetBlob,
+  fetchStudioInputBlob,
+  getStudioJob,
+  listStudioAssets,
+  listStudioJobs,
+  listStudioTemplates,
+  updateStudioTemplate
+} from '@/api/imageStudioServer'
+import type {
+  StudioAsset,
+  StudioJob,
+  StudioJobParams,
+  StudioJobStatus,
+  StudioTemplate,
+  StudioTemplateInput
+} from '@/api/imageStudioServer'
+import { buildStudioJobRequest, createDefaultDraft } from '@/utils/imageStudio/request'
+import { normalizeImageQualityForModel } from '@/utils/imageStudio/specs'
+import type { ImageStudioDraft } from '@/utils/imageStudio/specs'
 import { filterImageModels } from '@/utils/imageStudio/models'
 import { getImageStudioKeyBlockReason, listImageStudioGroups } from '@/utils/imageStudio/keys'
+import {
+  MAX_STUDIO_REFERENCE_IMAGES,
+  blobToStudioDataURL,
+  validateStudioReferenceBatch
+} from '@/utils/imageStudio/references'
+import {
+  buildDraftFromJob,
+  buildDraftFromTemplate,
+  draftFromTemplateParams
+} from '@/utils/imageStudio/templateApply'
+import type { StudioTemplateStarter } from '@/utils/imageStudio/templateStarters'
 import { useAppStore } from '@/stores'
 import type { ApiKey, Group } from '@/types'
+
+type StudioTab = 'studio' | 'history' | 'gallery' | 'templates'
 
 const KEY_ID_STORAGE_KEY = 'imagestudio.key_id'
 const PANEL_MODE_STORAGE_KEY = 'imagestudio.panel_mode'
 const modelStorageKey = (keyId: number): string => `imagestudio.model.${keyId}`
-const MAX_GALLERY_ITEMS = 200
+const HISTORY_PAGE_SIZE = 10
+const GALLERY_PAGE_SIZE = 16
+const POLL_INTERVAL_MS = 1500
 
 const { t } = useI18n()
 const appStore = useAppStore()
 
-// ---- Key 访问（Task 5 行为保持不变）----
+const studioTabs: readonly StudioTab[] = ['studio', 'history', 'gallery', 'templates']
+const activeTab = ref<StudioTab>('studio')
+
+// ---- Key access ----
 const keys = ref<ApiKey[]>([])
 const keysLoading = ref(true)
 
-// ---- 自动创建生图 Key 弹窗（2026-12-16 改定）----
+// ---- Auto-create key dialog ----
 type AutoKeyDialogState = 'closed' | 'choose' | 'none'
 const autoKeyDialog = ref<AutoKeyDialogState>('closed')
 const eligibleGroups = ref<Group[]>([])
 const selectedAutoGroupId = ref<number | null>(null)
 const creatingKey = ref(false)
-
 const autoGroupOptions = computed<SelectOption[]>(() =>
   eligibleGroups.value.map((group) => ({ value: group.id, label: group.name }))
 )
-
 const usableKeys = computed(() =>
   keys.value.filter((key) => key.status === 'active' && getImageStudioKeyBlockReason(key) === null)
 )
 
-// ---- 面板状态 ----
+// ---- Studio draft state ----
 const selectedKeyId = ref<number | null>(null)
 const models = ref<string[]>([])
 const loadingModels = ref(false)
 const showAllModels = ref(false)
 const draft = ref<ImageStudioDraft>(createDefaultDraft())
-
-// selectedKeyId 只会解析成可用 Key
+const selectedTemplateId = ref<number | null>(null)
+const submitting = ref(false)
 const selectedKey = computed(
   () => usableKeys.value.find((key) => key.id === selectedKeyId.value) ?? null
 )
 
-// ---- 画廊与生成状态机 ----
-const items = ref<GalleryItem[]>([])
-const selectedIds = ref(new Set<string>())
-const previewIndex = ref<number | null>(null)
-const running = ref(false)
-const elapsedSeconds = ref(0)
-let inFlightController: AbortController | null = null
-let elapsedTimer: ReturnType<typeof setInterval> | null = null
-// 模型列表请求序号：只有最新一次请求的结果才允许生效（卸载时递增以丢弃在途结果）
-let loadModelsSeq = 0
-// 生成请求代际：卸载后仍在途的远程取图不得再创建对象 URL（否则无人释放）
-let generationSeq = 0
-
-// 面板模式只接受 side/bottom，其余回退 side
+const panelMode = ref<'side' | 'bottom'>(readPanelMode())
 function readPanelMode(): 'side' | 'bottom' {
   return localStorage.getItem(PANEL_MODE_STORAGE_KEY) === 'bottom' ? 'bottom' : 'side'
 }
-const panelMode = ref<'side' | 'bottom'>(readPanelMode())
-
 function setPanelMode(mode: 'side' | 'bottom'): void {
   panelMode.value = mode
   localStorage.setItem(PANEL_MODE_STORAGE_KEY, mode)
 }
-
 function layoutButtonClass(active: boolean): string[] {
   return [
     'rounded-lg px-3 py-1.5 text-sm transition-colors',
@@ -271,30 +559,283 @@ function layoutButtonClass(active: boolean): string[] {
   ]
 }
 
-// 切换 Key：记住 id（localStorage 只存 id，不存明文），并按新 Key 重新拉模型
-watch(selectedKeyId, (value) => {
-  if (value === null) return
-  localStorage.setItem(KEY_ID_STORAGE_KEY, String(value))
-  void loadModels()
+// ---- Jobs state ----
+const jobsById = reactive<Record<number, StudioJob>>({})
+const studioJobIds = ref<number[]>([])
+const focusedJobId = ref<number | null>(null)
+const activeJobIds = ref<number[]>([])
+let polling = false
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let destroyed = false
+
+const activeJobs = computed(() =>
+  activeJobIds.value
+    .map((id) => jobsById[id])
+    .filter((job): job is StudioJob => job !== undefined)
+)
+const focusedJob = computed<StudioJob | null>(() => {
+  if (focusedJobId.value === null) return null
+  return jobsById[focusedJobId.value] ?? null
+})
+const focusedAssets = computed<StudioAsset[]>(() => {
+  const job = focusedJob.value
+  if (!job) return []
+  return job.assets.map((asset) => enrichAsset(asset, job))
 })
 
-// 模型名允许持久化（禁止存提示词与 Key 明文）
-watch(
-  () => draft.value.model,
-  (model) => {
-    if (!model || selectedKeyId.value === null) return
-    localStorage.setItem(modelStorageKey(selectedKeyId.value), model)
+// ---- Asset URLs ----
+const assetUrls = reactive<Record<number, string>>({})
+const assetBlobs = new Map<number, Blob>()
+const pendingAssetIds = new Set<number>()
+
+function enrichAsset(asset: StudioAsset, job?: StudioJob | null): StudioAsset {
+  if (!job) return asset
+  return {
+    ...asset,
+    job_prompt: asset.job_prompt || job.prompt,
+    job_model: asset.job_model || job.model,
+    job_mode: asset.job_mode || job.mode,
+    job_params: asset.job_params || job.params,
+    job_status: asset.job_status || job.status
   }
+}
+
+async function loadAssetUrl(id: number): Promise<string | null> {
+  if (assetUrls[id]) return assetUrls[id]
+  if (pendingAssetIds.has(id)) return null
+  pendingAssetIds.add(id)
+  try {
+    const blob = await fetchStudioAssetBlob(id)
+    if (destroyed) return null
+    if (assetUrls[id]) return assetUrls[id]
+    const url = URL.createObjectURL(blob)
+    assetBlobs.set(id, blob)
+    assetUrls[id] = url
+    return url
+  } catch {
+    return null
+  } finally {
+    pendingAssetIds.delete(id)
+  }
+}
+
+function ensureAssetUrls(assets: StudioAsset[]): void {
+  for (const asset of assets) {
+    if (!assetUrls[asset.id] && !pendingAssetIds.has(asset.id)) {
+      void loadAssetUrl(asset.id)
+    }
+  }
+}
+
+async function ensureAssetBlob(id: number): Promise<{ blob: Blob; url: string } | null> {
+  const cached = assetBlobs.get(id)
+  if (cached) {
+    let url = assetUrls[id]
+    if (!url) {
+      url = URL.createObjectURL(cached)
+      assetUrls[id] = url
+    }
+    return { blob: cached, url }
+  }
+  pendingAssetIds.add(id)
+  try {
+    const blob = await fetchStudioAssetBlob(id)
+    if (destroyed) return null
+    const url = URL.createObjectURL(blob)
+    assetBlobs.set(id, blob)
+    assetUrls[id] = url
+    return { blob, url }
+  } catch {
+    return null
+  } finally {
+    pendingAssetIds.delete(id)
+  }
+}
+
+function revokeAssetUrl(id: number): void {
+  const url = assetUrls[id]
+  if (url) URL.revokeObjectURL(url)
+  delete assetUrls[id]
+  assetBlobs.delete(id)
+}
+
+function revokeAllAssetUrls(): void {
+  for (const key of Object.keys(assetUrls)) {
+    const url = assetUrls[Number(key)]
+    if (url) URL.revokeObjectURL(url)
+    delete assetUrls[Number(key)]
+  }
+  assetBlobs.clear()
+}
+
+// ---- Preview ----
+const previewAssets = ref<StudioAsset[]>([])
+const previewIndex = ref<number | null>(null)
+function openPreview(assets: StudioAsset[], index: number): void {
+  previewAssets.value = assets
+  previewIndex.value = index
+  ensureAssetUrls(assets)
+}
+
+// ---- History state ----
+const historyLoaded = ref(false)
+const historyLoading = ref(false)
+const historyJobIds = ref<number[]>([])
+const historyTotal = ref(0)
+const historyPage = ref(1)
+const historyPages = ref(1)
+const historyStatus = ref('all')
+const historyQuery = ref('')
+const historyJobs = computed(() =>
+  historyJobIds.value
+    .map((id) => jobsById[id])
+    .filter((job): job is StudioJob => job !== undefined)
 )
 
-/** 拉取全部启用 Key。返回是否加载成功（失败时提示一次错误，回退到空状态，不弹自动创建弹窗）。 */
+// ---- Gallery state ----
+const galleryLoaded = ref(false)
+const galleryLoading = ref(false)
+const galleryAssets = ref<StudioAsset[]>([])
+const galleryTotal = ref(0)
+const galleryPage = ref(1)
+const galleryPages = ref(1)
+const galleryQuery = ref('')
+const galleryQueryInput = ref('')
+const galleryOrientation = ref('all')
+const galleryModel = ref('')
+const orientationOptions = computed<SelectOption[]>(() => [
+  { value: 'all', label: t('imageStudio.gallery.filters.allOrientations') },
+  { value: 'landscape', label: t('imageStudio.gallery.filters.landscape') },
+  { value: 'portrait', label: t('imageStudio.gallery.filters.portrait') },
+  { value: 'square', label: t('imageStudio.gallery.filters.square') }
+])
+const galleryModelOptions = computed<SelectOption[]>(() => {
+  const options: SelectOption[] = [{ value: '', label: t('imageStudio.gallery.filters.allModels') }]
+  for (const model of filterImageModels(models.value, false)) {
+    options.push({ value: model, label: model })
+  }
+  if (galleryModel.value && !options.some((option) => option.value === galleryModel.value)) {
+    options.push({ value: galleryModel.value, label: galleryModel.value })
+  }
+  return options
+})
+
+// ---- Templates state ----
+const templates = ref<StudioTemplate[]>([])
+const templatesLoading = ref(false)
+const templateDialogOpen = ref(false)
+const editingTemplate = ref<StudioTemplate | null>(null)
+const savingTemplate = ref(false)
+
+function errorMessage(err: unknown): string {
+  if (typeof err === 'string' && err.trim()) return err
+  if (err && typeof err === 'object') {
+    const message = (err as { message?: unknown }).message
+    if (typeof message === 'string' && message.trim()) return message
+  }
+  return t('imageStudio.errors.generic')
+}
+
+function addActiveJob(id: number): void {
+  if (!activeJobIds.value.includes(id)) {
+    activeJobIds.value = [...activeJobIds.value, id]
+  }
+}
+
+function removeActiveJob(id: number): void {
+  if (activeJobIds.value.includes(id)) {
+    activeJobIds.value = activeJobIds.value.filter((candidate) => candidate !== id)
+  }
+}
+
+function storeJob(job: StudioJob): void {
+  jobsById[job.id] = job
+  if (job.status === 'queued' || job.status === 'running') addActiveJob(job.id)
+  else removeActiveJob(job.id)
+}
+
+function upsertStudioJobId(id: number): void {
+  if (!studioJobIds.value.includes(id)) {
+    studioJobIds.value = [id, ...studioJobIds.value]
+  }
+}
+
+function replaceJobAssets(jobId: number, assets: StudioAsset[]): void {
+  const job = jobsById[jobId]
+  if (!job) return
+  jobsById[jobId] = { ...job, assets }
+}
+
+function removeJobsByIds(ids: number[]): void {
+  for (const id of ids) {
+    const job = jobsById[id]
+    if (job) {
+      for (const asset of job.assets) revokeAssetUrl(asset.id)
+    }
+    delete jobsById[id]
+    removeActiveJob(id)
+  }
+  const idSet = new Set(ids)
+  studioJobIds.value = studioJobIds.value.filter((id) => !idSet.has(id))
+  historyJobIds.value = historyJobIds.value.filter((id) => !idSet.has(id))
+  if (focusedJobId.value !== null && idSet.has(focusedJobId.value)) {
+    focusedJobId.value = studioJobIds.value[0] ?? null
+  }
+}
+
+function refreshActiveFromItems(items: StudioJob[]): void {
+  for (const job of items) {
+    if (job.status === 'queued' || job.status === 'running') addActiveJob(job.id)
+    else removeActiveJob(job.id)
+  }
+}
+
+const refreshAfterJobFinished = async (): Promise<void> => {
+  if (historyLoaded.value) await loadHistory(true)
+  if (galleryLoaded.value) await loadGallery(true)
+}
+
+async function pollActiveJobs(): Promise<void> {
+  if (polling) return
+  const ids = [...activeJobIds.value]
+  if (ids.length === 0) return
+  polling = true
+  try {
+    let finishedAny = false
+    for (const id of ids) {
+      try {
+        const previous = jobsById[id]
+        const wasActive = previous?.status === 'queued' || previous?.status === 'running'
+        const job = await getStudioJob(id)
+        if (destroyed) return
+        storeJob(job)
+        const terminal = job.status !== 'queued' && job.status !== 'running'
+        if (terminal && wasActive) {
+          finishedAny = true
+          if (job.assets.length > 0) ensureAssetUrls(job.assets)
+        }
+      } catch {
+        // Polling errors are transient; the next tick retries.
+      }
+    }
+    if (finishedAny) await refreshAfterJobFinished()
+  } finally {
+    polling = false
+  }
+}
+
+function startPolling(): void {
+  if (pollTimer !== null) return
+  pollTimer = setInterval(() => void pollActiveJobs(), POLL_INTERVAL_MS)
+}
+
+// ---- Key / model loading ----
 async function loadKeys(): Promise<boolean> {
   keysLoading.value = true
   try {
     keys.value = await fetchActiveApiKeys()
     return true
   } catch {
-    // 拉取失败不能卡在加载态：回退到空状态，但要与「真的没有 Key」区分开，提示一次错误。
     keys.value = []
     appStore.showError(t('imageStudio.errors.generic'))
     return false
@@ -303,12 +844,6 @@ async function loadKeys(): Promise<boolean> {
   }
 }
 
-/**
- * 取用户可绑定的分组并筛出可用于生图的候选，决定弹窗形态：
- * 有候选 → 'choose'（默认选中第一个）；成功取回但没有候选 → 'none'。
- * 取分组失败 ≠ 「没有候选分组」：只提示错误，弹窗保持关闭（空状态按钮即手动重试）。
- * 进行中的取分组请求未完成前，重复调用直接忽略。
- */
 let preparingAutoKeyDialog = false
 async function prepareAutoKeyDialog(): Promise<void> {
   if (preparingAutoKeyDialog) return
@@ -333,10 +868,6 @@ function closeAutoKeyDialog(): void {
   autoKeyDialog.value = 'closed'
 }
 
-/**
- * 确认自动创建：按选中的候选分组建一个 Key（名称用页面标题），
- * 成功后重新拉 Key、选中新 Key、拉模型列表并关闭弹窗；失败保留弹窗并原样提示。
- */
 async function handleAutoCreate(): Promise<void> {
   if (creatingKey.value) return
   const group = eligibleGroups.value.find((candidate) => candidate.id === selectedAutoGroupId.value)
@@ -349,6 +880,7 @@ async function handleAutoCreate(): Promise<void> {
     selectedKeyId.value = key.id
     await loadModels()
     autoKeyDialog.value = 'closed'
+    await loadStudioJobs()
   } catch (err) {
     appStore.showError(err instanceof Error && err.message ? err.message : t('imageStudio.autoKey.failed'))
   } finally {
@@ -356,10 +888,10 @@ async function handleAutoCreate(): Promise<void> {
   }
 }
 
+let loadModelsSeq = 0
 async function loadModels(): Promise<void> {
   const key = selectedKey.value
   if (!key) return
-  // 序号守卫：Key 快速切换时，旧 Key 的响应可能晚到，只有最新一次请求的结果允许生效
   const seq = ++loadModelsSeq
   const keyId = key.id
   loadingModels.value = true
@@ -371,7 +903,6 @@ async function loadModels(): Promise<void> {
   } catch {
     failed = true
   }
-  // 结果已过期（期间又切换了 Key / 发起了新请求 / 组件已卸载）：整体丢弃
   if (seq !== loadModelsSeq || selectedKeyId.value !== keyId) return
   loadingModels.value = false
   if (failed) {
@@ -380,7 +911,6 @@ async function loadModels(): Promise<void> {
   } else {
     models.value = fetched
   }
-  // 默认模型：优先恢复该 Key 上次的模型（须在列表内），否则取第一个识别出的生图模型
   const stored = localStorage.getItem(modelStorageKey(keyId))
   const recognized = filterImageModels(models.value, false)
   const fallback = recognized[0] ?? models.value[0] ?? ''
@@ -388,166 +918,47 @@ async function loadModels(): Promise<void> {
   draft.value = { ...draft.value, model: nextModel }
 }
 
-onMounted(async () => {
-  const loaded = await loadKeys()
-  if (!loaded) return
-  if (usableKeys.value.length > 0) {
-    const storedRaw = localStorage.getItem(KEY_ID_STORAGE_KEY)
-    const storedId = storedRaw !== null ? Number(storedRaw) : Number.NaN
-    const restored =
-      Number.isInteger(storedId) && usableKeys.value.some((key) => key.id === storedId)
-        ? storedId
-        : null
-    // ?? null：键上没有数字 id 时保持未选中，避免 undefined 流进 selectedKeyId
-    selectedKeyId.value = restored ?? (usableKeys.value[0]?.id ?? null)
-  } else {
-    // 没有可用 Key：每次进页面弹窗询问一次是否自动创建
-    void prepareAutoKeyDialog()
-  }
+watch(selectedKeyId, (value) => {
+  if (value === null) return
+  localStorage.setItem(KEY_ID_STORAGE_KEY, String(value))
+  void loadModels()
 })
 
-function newId(): string {
-  return crypto.randomUUID?.() ?? String(Date.now() + Math.random())
-}
-
-function makePlaceholder(snapshot: ImageStudioDraft, keyId: number): GalleryItem {
-  return {
-    id: newId(),
-    status: 'pending',
-    createdAt: Date.now(),
-    durationMs: null,
-    draft: { ...snapshot },
-    keyId,
-    blob: null,
-    objectUrl: null,
-    remoteUrl: null,
-    expiresRisk: false,
-    actualSize: null,
-    error: null
-  }
-}
-
-function findById(id: string): GalleryItem | undefined {
-  return items.value.find((candidate) => candidate.id === id)
-}
-
-function revokeItem(item: GalleryItem): void {
-  if (item.objectUrl !== null) {
-    URL.revokeObjectURL(item.objectUrl)
-    item.objectUrl = null
-  }
-}
-
-// 上限 200 张，超出从最旧的（数组尾部）丢起并释放对象 URL
-function evictOverflow(): void {
-  let removed = false
-  while (items.value.length > MAX_GALLERY_ITEMS) {
-    const [oldest] = items.value.splice(items.value.length - 1, 1)
-    if (oldest) {
-      revokeItem(oldest)
-      selectedIds.value.delete(oldest.id)
-      removed = true
+watch(
+  () => draft.value.model,
+  (model) => {
+    if (model && selectedKeyId.value !== null) {
+      localStorage.setItem(modelStorageKey(selectedKeyId.value), model)
+    }
+    const normalized = normalizeImageQualityForModel(draft.value.quality, model)
+    if (normalized !== draft.value.quality) {
+      draft.value = { ...draft.value, quality: normalized }
     }
   }
-  if (removed) selectedIds.value = new Set(selectedIds.value)
-}
+)
 
-function generationErrorMessage(err: unknown): string {
-  if ((err as { name?: string } | null)?.name === 'AbortError') {
-    return t('imageStudio.gallery.cancelConfirm')
-  }
-  if (err instanceof ImageStudioGatewayError) return err.message
-  return err instanceof Error && err.message ? err.message : t('imageStudio.errors.generic')
-}
-
-function failBatch(created: GalleryItem[], message: string, startedAt: number): void {
-  const durationMs = Date.now() - startedAt
-  for (const raw of created) {
-    const live = findById(raw.id)
-    if (!live) continue
-    live.status = 'failed'
-    live.error = message
-    live.durationMs = durationMs
-  }
-}
-
-// 单张图转换失败不能拖垮整批：b64/data-url 转换抛错就标该张失败；
-// 远程图取不到 Blob 就保留远程地址并标记「链接可能过期」。
-// isCurrent：卸载（或新代际开始）后不再创建对象 URL——revoke 已跑过，新建的 URL 将无人释放
-async function fillFromParsed(
-  live: GalleryItem,
-  parsed: ParsedImage,
-  outputFormat: ImageOutputFormat,
-  durationMs: number,
-  isCurrent: () => boolean
-): Promise<void> {
-  if (!isCurrent()) return
-  live.actualSize = parsed.actualSize
-  live.durationMs = durationMs
-  if (parsed.source === 'b64' || parsed.source === 'data-url') {
-    try {
-      const blob = dataUrlToBlob(parsed.src)
-      live.blob = blob
-      live.objectUrl = URL.createObjectURL(blob)
-      live.status = 'done'
-    } catch (err) {
-      live.status = 'failed'
-      live.error =
-        err instanceof Error && err.message ? err.message : t('imageStudio.errors.generic')
+// ---- Jobs loading and actions ----
+async function loadStudioJobs(): Promise<void> {
+  try {
+    const result = await listStudioJobs({ page: 1, page_size: 10 })
+    for (const job of result.items) storeJob(job)
+    studioJobIds.value = result.items.map((job) => job.id)
+    refreshActiveFromItems(result.items)
+    if (focusedJobId.value === null || jobsById[focusedJobId.value] === undefined) {
+      focusedJobId.value = result.items[0]?.id ?? null
     }
-    return
+    const focused = focusedJob.value
+    if (focused && focused.assets.length > 0) ensureAssetUrls(focused.assets)
+  } catch {
+    appStore.showError(t('imageStudio.errors.loadFailed'))
   }
-  const mime = outputFormat !== '' ? `image/${outputFormat}` : 'image/png'
-  const blob = await fetchImageAsBlob(parsed.src, mime)
-  if (!isCurrent()) return
-  if (blob) {
-    live.blob = blob
-    live.objectUrl = URL.createObjectURL(blob)
-  } else {
-    live.remoteUrl = parsed.src
-    live.blob = null
-    live.expiresRisk = true
-  }
-  live.status = 'done'
 }
 
-async function fillBatch(
-  created: GalleryItem[],
-  images: ParsedImage[],
-  outputFormat: ImageOutputFormat,
-  startedAt: number,
-  isCurrent: () => boolean
-): Promise<void> {
-  const durationMs = Date.now() - startedAt
-  let missing = false
-  for (let index = 0; index < created.length; index += 1) {
-    if (!isCurrent()) return
-    const live = findById(created[index].id)
-    if (!live) continue
-    const parsed = images[index]
-    if (!parsed) {
-      live.status = 'missing'
-      live.durationMs = durationMs
-      missing = true
-      continue
-    }
-    await fillFromParsed(live, parsed, outputFormat, durationMs, isCurrent)
-  }
-  if (missing && isCurrent()) appStore.showInfo(t('imageStudio.gallery.upstreamDidNotReturn'))
-}
-
-/**
- * item 为空 = 用当前面板参数发起全新请求；
- * item 非空 = 「重试 / 用这组参数再来一张」：先把该卡片的参数填回面板再生成。
- * 同一时间只跑一个请求，不自动重试。
- */
-async function handleGenerate(item?: GalleryItem): Promise<void> {
-  if (running.value) return
-  if (item) draft.value = { ...item.draft }
-
+async function submitDraft(): Promise<void> {
+  if (submitting.value) return
   const key = selectedKey.value
   if (!key) {
-    appStore.showError(t('imageStudio.errors.generic'))
+    appStore.showError(t('imageStudio.emptyKeys.title'))
     return
   }
   if (!draft.value.prompt.trim()) {
@@ -558,106 +969,169 @@ async function handleGenerate(item?: GalleryItem): Promise<void> {
     appStore.showError(t('imageStudio.errors.modelRequired'))
     return
   }
-
-  const snapshot: ImageStudioDraft = { ...draft.value }
-  const seq = generationSeq
-  const isCurrent = (): boolean => seq === generationSeq
-  const created: GalleryItem[] = []
-  const total = clampImageCount(snapshot.count)
-  for (let index = 0; index < total; index += 1) {
-    created.push(makePlaceholder(snapshot, key.id))
+  if (draft.value.mode === 'edit' && draft.value.inputImages.length === 0) {
+    appStore.showError(t('imageStudio.errors.referenceRequired'))
+    return
   }
-  items.value.unshift(...created)
-  evictOverflow()
-
-  running.value = true
-  elapsedSeconds.value = 0
-  const abortController = new AbortController()
-  inFlightController = abortController
-  const startedAt = Date.now()
-  elapsedTimer = setInterval(() => {
-    elapsedSeconds.value += 1
-  }, 1000)
-
+  submitting.value = true
   try {
-    const response = await postImageGeneration(
-      key.key,
-      buildImageGenerationPayload(snapshot),
-      abortController.signal
+    const job = await createStudioJob(
+      buildStudioJobRequest(draft.value, key.id, selectedTemplateId.value ?? 0)
     )
-    const result = parseImageGenerationResponse({
-      status: response.status,
-      bodyText: response.bodyText,
-      requestedOutputFormat: snapshot.outputFormat
-    })
-    if (result.ok) {
-      await fillBatch(created, result.images, snapshot.outputFormat, startedAt, isCurrent)
-    } else {
-      // 心跳开启时失败也是 200 + {"error":...}：按解析结果展示
-      const message =
-        result.reason === 'no_images' ? t('imageStudio.errors.noImages') : result.message
-      failBatch(created, message, startedAt)
-    }
+    storeJob(job)
+    upsertStudioJobId(job.id)
+    focusedJobId.value = job.id
+    activeTab.value = 'studio'
+    if (job.status === 'succeeded' && job.assets.length > 0) ensureAssetUrls(job.assets)
+    if (job.status === 'succeeded') await refreshAfterJobFinished()
   } catch (err) {
-    failBatch(created, generationErrorMessage(err), startedAt)
+    appStore.showError(errorMessage(err) || t('imageStudio.queue.submitFailed'))
   } finally {
-    if (elapsedTimer !== null) {
-      clearInterval(elapsedTimer)
-      elapsedTimer = null
-    }
-    running.value = false
-    inFlightController = null
+    submitting.value = false
   }
 }
 
-function handleCancel(): void {
-  // 取消只是本页不再等待；上游可能已经在出图并计费（卡片上会显示这句）。
-  inFlightController?.abort()
+async function handleGenerate(): Promise<void> {
+  await submitDraft()
 }
 
-function handleReuse(item: GalleryItem): void {
-  void handleGenerate(item)
-}
-
-function handleRetry(item: GalleryItem): void {
-  void handleGenerate(item)
-}
-
-// 删除选中由画廊按 id 逐个 emit delete，这里不需要单独的批量处理器
-function handleDeleteItem(id: string): void {
-  const index = items.value.findIndex((candidate) => candidate.id === id)
-  if (index === -1) return
-  const [removed] = items.value.splice(index, 1)
-  if (removed) revokeItem(removed)
-  selectedIds.value.delete(id)
-  selectedIds.value = new Set(selectedIds.value)
-}
-
-function handleClearGallery(): void {
-  if (!window.confirm(t('imageStudio.gallery.clearAllConfirm'))) return
-  for (const item of items.value) revokeItem(item)
-  items.value = []
-  selectedIds.value = new Set()
-  previewIndex.value = null
-}
-
-async function handleCopyPrompt(item: GalleryItem): Promise<void> {
+async function handleCancelJob(job: StudioJob): Promise<void> {
   try {
-    await navigator.clipboard.writeText(item.draft.prompt)
+    const updated = await cancelStudioJob(job.id)
+    storeJob(updated)
+    appStore.showSuccess(t('imageStudio.queue.cancelSuccess'))
+    await refreshAfterJobFinished()
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.queue.cancelFailed'))
+  }
+}
+
+async function loadJobInputImages(job: StudioJob): Promise<string[]> {
+  const dataURLs: string[] = []
+  for (const input of job.inputs ?? []) {
+    const blob = await fetchStudioInputBlob(job.id, input.index)
+    dataURLs.push(await blobToStudioDataURL(blob))
+  }
+  return dataURLs
+}
+
+async function applyJobToDraft(job: StudioJob): Promise<void> {
+  let inputImages: string[] = []
+  if (job.inputs && job.inputs.length > 0) {
+    try {
+      inputImages = await loadJobInputImages(job)
+    } catch {
+      appStore.showError(t('imageStudio.errors.reuseInputsFailed'))
+    }
+  }
+  draft.value = buildDraftFromJob(draft.value, job, inputImages)
+  if (job.api_key_id && usableKeys.value.some((key) => key.id === job.api_key_id)) {
+    selectedKeyId.value = job.api_key_id
+  }
+  selectedTemplateId.value = null
+  activeTab.value = 'studio'
+}
+
+async function handleReuseJob(job: StudioJob): Promise<void> {
+  await applyJobToDraft(job)
+}
+
+async function handleRetryJob(job: StudioJob): Promise<void> {
+  await applyJobToDraft(job)
+  await submitDraft()
+}
+
+function handleFocusJob(job: StudioJob): void {
+  storeJob(job)
+  upsertStudioJobId(job.id)
+  focusedJobId.value = job.id
+  activeTab.value = 'studio'
+  if (job.assets.length > 0) ensureAssetUrls(job.assets)
+}
+
+async function handleDeleteJob(job: StudioJob): Promise<void> {
+  if (!window.confirm(t('imageStudio.history.deleteConfirm'))) return
+  try {
+    await deleteStudioJob(job.id)
+    removeJobsByIds([job.id])
+    if (historyPage.value > 1 && historyJobIds.value.length === 0) {
+      historyPage.value = historyPage.value - 1
+    }
+    appStore.showSuccess(t('imageStudio.history.deleted'))
+    if (historyLoaded.value) await loadHistory(true)
+    if (galleryLoaded.value) await loadGallery(true)
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.history.deleteFailed'))
+  }
+}
+
+function findJobForAsset(asset: StudioAsset): StudioJob | null {
+  const existing = jobsById[asset.job_id]
+  if (existing) return existing
+  if (asset.job_prompt || asset.job_model || asset.job_params) {
+    return {
+      id: asset.job_id,
+      api_key_id: 0,
+      status: asset.job_status ?? 'succeeded',
+      mode: asset.job_mode ?? 'generate',
+      model: asset.job_model ?? asset.model ?? '',
+      prompt: asset.job_prompt ?? asset.revised_prompt ?? '',
+      params: asset.job_params ?? { count: 1 },
+      duration_ms: 0,
+      created_at: asset.created_at,
+      updated_at: asset.created_at,
+      assets: [asset]
+    }
+  }
+  return null
+}
+
+async function handleAssetReuse(asset: StudioAsset): Promise<void> {
+  const job = findJobForAsset(asset)
+  if (!job) {
+    appStore.showError(t('imageStudio.errors.generic'))
+    return
+  }
+  await applyJobToDraft(job)
+}
+
+async function handleDownloadAsset(asset: StudioAsset): Promise<void> {
+  const result = await ensureAssetBlob(asset.id)
+  if (!result) {
+    appStore.showError(t('imageStudio.gallery.downloadFailed'))
+    return
+  }
+  const link = document.createElement('a')
+  link.href = result.url
+  link.download = `image-studio-${asset.id}.${asset.output_format || 'png'}`
+  link.rel = 'noopener'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}
+
+async function handleCopyAssetPrompt(asset: StudioAsset): Promise<void> {
+  const job = findJobForAsset(asset)
+  const text = asset.job_prompt || job?.prompt || asset.revised_prompt || ''
+  if (!text) return
+  try {
+    await navigator.clipboard.writeText(text)
     appStore.showSuccess(t('imageStudio.gallery.copied'))
   } catch {
     appStore.showError(t('imageStudio.gallery.copyFailed'))
   }
 }
 
-async function handleCopyImage(item: GalleryItem): Promise<void> {
-  const blob = item.blob
-  if (blob === null) return
+async function handleCopyAssetImage(asset: StudioAsset): Promise<void> {
+  const result = await ensureAssetBlob(asset.id)
+  if (!result) {
+    appStore.showError(t('imageStudio.gallery.copyFailed'))
+    return
+  }
   try {
-    let target = blob
-    if (blob.type !== 'image/png') {
-      // 非 PNG 先转成 PNG 再写剪贴板
-      const bitmap = await createImageBitmap(blob)
+    let target = result.blob
+    if (target.type !== 'image/png') {
+      const bitmap = await createImageBitmap(target)
       const canvas = document.createElement('canvas')
       canvas.width = bitmap.width
       canvas.height = bitmap.height
@@ -675,31 +1149,336 @@ async function handleCopyImage(item: GalleryItem): Promise<void> {
   }
 }
 
-// 条目被删除后预览下标必须仍然有效：绝不渲染不存在的条目
-watch(
-  () => items.value.length,
-  (length) => {
-    if (previewIndex.value === null) return
-    if (length === 0) {
-      previewIndex.value = null
+async function handleAssetUseReference(asset: StudioAsset): Promise<void> {
+  if (draft.value.inputImages.length >= MAX_STUDIO_REFERENCE_IMAGES) {
+    appStore.showError(
+      t('imageStudio.references.errors.count', { max: MAX_STUDIO_REFERENCE_IMAGES })
+    )
+    return
+  }
+  const result = await ensureAssetBlob(asset.id)
+  if (!result) {
+    appStore.showError(t('imageStudio.references.errors.invalid'))
+    return
+  }
+  const mimeType = result.blob.type || asset.mime_type
+  const validation = validateStudioReferenceBatch(draft.value.inputImages, [
+    { size: result.blob.size, type: mimeType }
+  ])
+  if (validation) {
+    const message =
+      validation.reason === 'count'
+        ? t('imageStudio.references.errors.count', { max: MAX_STUDIO_REFERENCE_IMAGES })
+        : validation.reason === 'type'
+          ? t('imageStudio.references.errors.type')
+          : t('imageStudio.references.errors.size')
+    appStore.showError(message)
+    return
+  }
+  try {
+    const dataURL = await blobToStudioDataURL(result.blob)
+    draft.value = {
+      ...draft.value,
+      mode: 'edit',
+      inputImages: [...draft.value.inputImages, dataURL]
+    }
+    activeTab.value = 'studio'
+  } catch {
+    appStore.showError(t('imageStudio.references.errors.invalid'))
+  }
+}
+
+async function handleDeleteAsset(asset: StudioAsset): Promise<void> {
+  if (!window.confirm(t('imageStudio.gallery.deleteConfirm'))) return
+  try {
+    await deleteStudioAsset(asset.id)
+    galleryAssets.value = galleryAssets.value.filter((item) => item.id !== asset.id)
+    galleryTotal.value = Math.max(0, galleryTotal.value - 1)
+    const job = jobsById[asset.job_id]
+    if (job) replaceJobAssets(asset.job_id, job.assets.filter((item) => item.id !== asset.id))
+    if (previewAssets.value.some((item) => item.id === asset.id)) {
+      previewAssets.value = previewAssets.value.filter((item) => item.id !== asset.id)
+      if (previewIndex.value !== null && previewIndex.value >= previewAssets.value.length) {
+        previewIndex.value = previewAssets.value.length > 0 ? previewAssets.value.length - 1 : null
+      }
+    }
+    revokeAssetUrl(asset.id)
+    appStore.showSuccess(t('imageStudio.gallery.deleted'))
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.gallery.deleteFailed'))
+  }
+}
+
+function handleHistoryPreview(job: StudioJob, assetIndex: number): void {
+  const assets = job.assets.map((asset) => enrichAsset(asset, job))
+  openPreview(assets, assetIndex)
+}
+
+// ---- History ----
+async function loadHistory(silent = false): Promise<void> {
+  if (!silent) historyLoading.value = true
+  try {
+    const result = await listStudioJobs({
+      page: historyPage.value,
+      page_size: HISTORY_PAGE_SIZE,
+      status: historyStatus.value === 'all' ? '' : (historyStatus.value as StudioJobStatus),
+      q: historyQuery.value
+    })
+    for (const job of result.items) storeJob(job)
+    historyJobIds.value = result.items.map((job) => job.id)
+    historyTotal.value = result.total
+    historyPage.value = result.page
+    historyPages.value = result.pages
+    historyLoaded.value = true
+    if (result.items.length === 0 && result.total > 0 && result.page > 1 && result.pages < result.page) {
+      historyPage.value = Math.max(1, result.pages)
+      await loadHistory(silent)
       return
     }
-    if (previewIndex.value >= length) previewIndex.value = length - 1
-    if (previewIndex.value < 0) previewIndex.value = null
+    for (const job of result.items) {
+      ensureAssetUrls(job.assets.slice(0, 4))
+    }
+  } catch {
+    if (!silent) appStore.showError(t('imageStudio.history.loadFailed'))
+  } finally {
+    if (!silent) historyLoading.value = false
   }
-)
+}
+
+function setHistoryStatus(value: string): void {
+  historyStatus.value = value
+  historyPage.value = 1
+  void loadHistory()
+}
+
+function setHistoryQuery(value: string): void {
+  historyQuery.value = value
+  historyPage.value = 1
+  void loadHistory()
+}
+
+function setHistoryPage(page: number): void {
+  if (page < 1 || page > historyPages.value) return
+  historyPage.value = page
+  void loadHistory()
+}
+
+// ---- Gallery ----
+async function loadGallery(silent = false): Promise<void> {
+  if (!silent) galleryLoading.value = true
+  try {
+    const result = await listStudioAssets({
+      page: galleryPage.value,
+      page_size: GALLERY_PAGE_SIZE,
+      q: galleryQuery.value,
+      orientation: galleryOrientation.value === 'all' ? '' : (galleryOrientation.value as 'landscape' | 'portrait' | 'square'),
+      model: galleryModel.value
+    })
+    galleryAssets.value = result.items
+    galleryTotal.value = result.total
+    galleryPage.value = result.page
+    galleryPages.value = result.pages
+    galleryLoaded.value = true
+    if (result.items.length === 0 && result.total > 0 && result.page > 1 && result.pages < result.page) {
+      galleryPage.value = Math.max(1, result.pages)
+      await loadGallery(silent)
+      return
+    }
+    ensureAssetUrls(result.items)
+  } catch {
+    if (!silent) appStore.showError(t('imageStudio.errors.galleryLoadFailed'))
+  } finally {
+    if (!silent) galleryLoading.value = false
+  }
+}
+
+function setGalleryQuery(): void {
+  const next = galleryQueryInput.value.trim()
+  if (next === galleryQuery.value) return
+  galleryQuery.value = next
+  galleryPage.value = 1
+  void loadGallery()
+}
+
+function setGalleryOrientation(value: string | number | boolean | null): void {
+  galleryOrientation.value = typeof value === 'string' ? value : 'all'
+  galleryPage.value = 1
+  void loadGallery()
+}
+
+function setGalleryModel(value: string | number | boolean | null): void {
+  galleryModel.value = typeof value === 'string' ? value : ''
+  galleryPage.value = 1
+  void loadGallery()
+}
+
+function setGalleryPage(page: number): void {
+  if (page < 1 || page > galleryPages.value) return
+  galleryPage.value = page
+  void loadGallery()
+}
+
+function openGalleryPicker(): void {
+  activeTab.value = 'gallery'
+  if (!galleryLoaded.value) void loadGallery()
+}
+
+// ---- Templates ----
+async function loadTemplates(silent = false): Promise<void> {
+  if (!silent) templatesLoading.value = true
+  try {
+    templates.value = await listStudioTemplates()
+  } catch {
+    if (!silent) appStore.showError(t('imageStudio.errors.templateLoadFailed'))
+  } finally {
+    if (!silent) templatesLoading.value = false
+  }
+}
+
+function openCreateTemplate(): void {
+  editingTemplate.value = null
+  templateDialogOpen.value = true
+}
+
+function openEditTemplate(template: StudioTemplate): void {
+  editingTemplate.value = template
+  templateDialogOpen.value = true
+}
+
+async function handleTemplateSubmit(payload: StudioTemplateInput): Promise<void> {
+  if (savingTemplate.value) return
+  savingTemplate.value = true
+  try {
+    if (editingTemplate.value) {
+      await updateStudioTemplate(editingTemplate.value.id, payload)
+      appStore.showSuccess(t('imageStudio.templates.updated'))
+    } else {
+      await createStudioTemplate(payload)
+      appStore.showSuccess(t('imageStudio.templates.saved'))
+    }
+    templateDialogOpen.value = false
+    await loadTemplates(true)
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.templates.saveFailed'))
+  } finally {
+    savingTemplate.value = false
+  }
+}
+
+async function handleTemplateDelete(template: StudioTemplate): Promise<void> {
+  if (!window.confirm(t('imageStudio.templates.deleteConfirm', { name: template.name }))) return
+  try {
+    await deleteStudioTemplate(template.id)
+    templates.value = templates.value.filter((item) => item.id !== template.id)
+    if (selectedTemplateId.value === template.id) selectedTemplateId.value = null
+    appStore.showSuccess(t('imageStudio.templates.deleted'))
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.templates.saveFailed'))
+  }
+}
+
+async function handleTemplateDuplicate(template: StudioTemplate): Promise<void> {
+  try {
+    await createStudioTemplate({
+      name: t('imageStudio.templates.duplicateName', { name: template.name }),
+      prompt: template.prompt,
+      tags: template.tags,
+      params: template.params,
+      favorite: false
+    })
+    await loadTemplates(true)
+    appStore.showSuccess(t('imageStudio.templates.saved'))
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.templates.saveFailed'))
+  }
+}
+
+async function handleTemplateToggleFavorite(template: StudioTemplate): Promise<void> {
+  try {
+    const updated = await updateStudioTemplate(template.id, { favorite: !template.favorite })
+    templates.value = templates.value.map((item) => (item.id === updated.id ? updated : item))
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.templates.saveFailed'))
+  }
+}
+
+function handleApplyTemplate(template: StudioTemplate): void {
+  draft.value = buildDraftFromTemplate(draft.value, template)
+  selectedTemplateId.value = template.id
+  activeTab.value = 'studio'
+  appStore.showSuccess(t('imageStudio.templates.applied'))
+}
+
+function handleApplyTemplateById(templateId: number): void {
+  if (templateId <= 0) {
+    selectedTemplateId.value = null
+    return
+  }
+  const template = templates.value.find((item) => item.id === templateId)
+  if (template) handleApplyTemplate(template)
+}
+
+function handleApplyStarter(starter: StudioTemplateStarter): void {
+  draft.value = draftFromTemplateParams(draft.value, starter.prompt, starter.params)
+  selectedTemplateId.value = null
+  activeTab.value = 'studio'
+}
+
+async function handleSaveStarter(starter: StudioTemplateStarter): Promise<void> {
+  try {
+    const params: Partial<StudioJobParams> = {
+      ...starter.params,
+      model: draft.value.model || 'gpt-image-2',
+      count: starter.params.count ?? 1
+    }
+    await createStudioTemplate({
+      name: starter.title,
+      prompt: starter.prompt,
+      tags: [],
+      params,
+      favorite: false
+    })
+    await loadTemplates(true)
+    appStore.showSuccess(t('imageStudio.templates.starterSaved'))
+  } catch (err) {
+    appStore.showError(errorMessage(err) || t('imageStudio.templates.saveFailed'))
+  }
+}
+
+function setTab(tab: StudioTab): void {
+  activeTab.value = tab
+  if (tab === 'history' && !historyLoaded.value) void loadHistory()
+  if (tab === 'gallery' && !galleryLoaded.value) void loadGallery()
+  if (tab === 'templates' && templates.value.length === 0) void loadTemplates()
+}
+
+onMounted(async () => {
+  startPolling()
+  const loaded = await loadKeys()
+  if (loaded) {
+    void loadTemplates()
+    if (usableKeys.value.length > 0) {
+      const storedRaw = localStorage.getItem(KEY_ID_STORAGE_KEY)
+      const storedId = storedRaw !== null ? Number(storedRaw) : Number.NaN
+      const restored =
+        Number.isInteger(storedId) && usableKeys.value.some((key) => key.id === storedId)
+          ? storedId
+          : null
+      selectedKeyId.value = restored ?? (usableKeys.value[0]?.id ?? null)
+      await loadStudioJobs()
+    } else {
+      void prepareAutoKeyDialog()
+    }
+  }
+})
 
 onBeforeUnmount(() => {
-  // 丢弃仍在途的模型列表结果；正在进行的远程取图完成后也不得再建对象 URL
+  destroyed = true
   loadModelsSeq += 1
-  generationSeq += 1
-  inFlightController?.abort()
-  inFlightController = null
-  if (elapsedTimer !== null) {
-    clearInterval(elapsedTimer)
-    elapsedTimer = null
+  if (pollTimer !== null) {
+    clearInterval(pollTimer)
+    pollTimer = null
   }
-  // 画廊只在内存里：离开页面释放所有对象 URL
-  for (const item of items.value) revokeItem(item)
+  revokeAllAssetUrls()
 })
 </script>

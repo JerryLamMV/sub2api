@@ -45,6 +45,22 @@ vi.mock('@/api/imageStudio', async () => {
 })
 vi.mock('@/api/keys', () => ({ keysAPI: { list: vi.fn(), create: vi.fn() } }))
 vi.mock('@/api/groups', () => ({ userGroupsAPI: { getAvailable: vi.fn() } }))
+vi.mock('@/api/imageStudioServer', () => ({
+  listStudioJobs: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 10, pages: 1 })),
+  listStudioTemplates: vi.fn(async () => []),
+  listStudioAssets: vi.fn(async () => ({ items: [], total: 0, page: 1, page_size: 16, pages: 1 })),
+  getStudioJob: vi.fn(),
+  createStudioJob: vi.fn(),
+  cancelStudioJob: vi.fn(),
+  deleteStudioJob: vi.fn(),
+  deleteStudioAsset: vi.fn(),
+  fetchStudioAssetBlob: vi.fn(),
+  fetchStudioInputBlob: vi.fn(),
+  createStudioTemplate: vi.fn(),
+  updateStudioTemplate: vi.fn(),
+  deleteStudioTemplate: vi.fn(),
+  useStudioTemplate: vi.fn()
+}))
 const { showError, showSuccess } = vi.hoisted(() => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('@/stores', () => ({
   useAppStore: () => ({

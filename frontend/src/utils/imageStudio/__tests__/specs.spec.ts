@@ -5,7 +5,11 @@ import {
   IMAGE_COUNTS,
   GPT_IMAGE_SIZE_TABLE,
   resolveGptImageSize,
-  clampImageCount
+  clampImageCount,
+  imageQualityOptionsForModel,
+  isImage25Model,
+  isTierAvailableForAspect,
+  normalizeImageQualityForModel
 } from '@/utils/imageStudio/specs'
 
 describe('spec constants', () => {
@@ -17,9 +21,9 @@ describe('spec constants', () => {
 })
 
 describe('GPT_IMAGE_SIZE_TABLE', () => {
-  it('contains exactly the six billing sizes the backend accepts', () => {
+  it('contains the billing sizes the backend accepts', () => {
     expect(GPT_IMAGE_SIZE_TABLE).toEqual({
-      '1:1': { '1K': '1024x1024', '2K': '2048x2048', '4K': null },
+      '1:1': { '1K': '1024x1024', '2K': '2048x2048', '4K': '2880x2880' },
       '16:9': { '1K': null, '2K': '2048x1152', '4K': '3840x2160' },
       '9:16': { '1K': null, '2K': '1152x2048', '4K': '2160x3840' }
     })
@@ -33,10 +37,10 @@ describe('GPT_IMAGE_SIZE_TABLE', () => {
       ['2048x1152', '2K'],
       ['1152x2048', '2K'],
       ['3840x2160', '4K'],
-      ['2160x3840', '4K']
+      ['2160x3840', '4K'],
+      ['2880x2880', '4K']
     ]
     const caseTiers = new Map(cases)
-    // 按「宽x高，最长边 <=1024→1K，<=2048→2K，否则 4K」计算
     const backendTier = (size: string): string => {
       const [width = 0, height = 0] = size.split('x').map(Number)
       const longest = Math.max(width, height)
@@ -49,7 +53,6 @@ describe('GPT_IMAGE_SIZE_TABLE', () => {
       sizeTiers.forEach((tier) => {
         const size = GPT_IMAGE_SIZE_TABLE[aspect][tier]
         if (size === null) return
-        // 1) 必须出现在 cases 中；2) cases 里标注的档位等于所在列档位；3) 计算档位也等于所在列档位
         expect(caseTiers.has(size)).toBe(true)
         expect(caseTiers.get(size)).toBe(tier)
         expect(backendTier(size)).toBe(tier)
@@ -62,6 +65,7 @@ describe('resolveGptImageSize', () => {
   it('maps available aspect and tier combos to their table size', () => {
     expect(resolveGptImageSize('1:1', '1K')).toBe('1024x1024')
     expect(resolveGptImageSize('1:1', '2K')).toBe('2048x2048')
+    expect(resolveGptImageSize('1:1', '4K')).toBe('2880x2880')
     expect(resolveGptImageSize('16:9', '2K')).toBe('2048x1152')
     expect(resolveGptImageSize('16:9', '4K')).toBe('3840x2160')
     expect(resolveGptImageSize('9:16', '2K')).toBe('1152x2048')
@@ -70,9 +74,42 @@ describe('resolveGptImageSize', () => {
 
   it('returns null for auto and for unavailable combos', () => {
     expect(resolveGptImageSize('1:1', 'auto')).toBeNull()
-    expect(resolveGptImageSize('1:1', '4K')).toBeNull()
     expect(resolveGptImageSize('16:9', '1K')).toBeNull()
     expect(resolveGptImageSize('9:16', '1K')).toBeNull()
+  })
+})
+
+describe('tier availability', () => {
+  it('marks unavailable tier/aspect combinations', () => {
+    expect(isTierAvailableForAspect('1:1', 'auto')).toBe(true)
+    expect(isTierAvailableForAspect('1:1', '4K')).toBe(true)
+    expect(isTierAvailableForAspect('16:9', '1K')).toBe(false)
+    expect(isTierAvailableForAspect('9:16', '2K')).toBe(true)
+  })
+})
+
+describe('image quality tiers', () => {
+  it('detects gpt-image 2.5/2.6 models for xhigh/max quality', () => {
+    expect(isImage25Model('gpt-image-2.6-flare')).toBe(true)
+    expect(isImage25Model('gpt-image-2.5-sunburst')).toBe(true)
+    expect(isImage25Model('gpt-image-2.6')).toBe(true)
+    expect(isImage25Model('gpt-image-2.6-flare-4k')).toBe(true)
+    expect(isImage25Model('gpt-image-2')).toBe(false)
+    expect(isImage25Model('gpt-image-1.5')).toBe(false)
+  })
+
+  it('only exposes xhigh/max for 2.5+ models and normalizes legacy models to high', () => {
+    expect(imageQualityOptionsForModel('gpt-image-2')).toEqual(['auto', 'low', 'medium', 'high'])
+    expect(imageQualityOptionsForModel('gpt-image-2.6-flare')).toEqual([
+      'auto',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max'
+    ])
+    expect(normalizeImageQualityForModel('max', 'gpt-image-2')).toBe('high')
+    expect(normalizeImageQualityForModel('xhigh', 'gpt-image-2.6-flare')).toBe('xhigh')
   })
 })
 
