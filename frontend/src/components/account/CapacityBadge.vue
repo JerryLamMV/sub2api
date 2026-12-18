@@ -1,11 +1,17 @@
 <script setup lang="ts">
-defineProps<{
-  colorClass: string
-  tooltip?: string
-  current: string | number
-  max: string | number
-  suffix?: string
-}>()
+withDefaults(
+  defineProps<{
+    colorClass: string
+    tooltip?: string
+    current: string | number
+    max: string | number
+    suffix?: string
+    separatorClass?: string
+  }>(),
+  {
+    separatorClass: 'text-gray-400 dark:text-gray-500'
+  }
+)
 </script>
 
 <template>
@@ -18,7 +24,7 @@ defineProps<{
   >
     <slot />
     <span class="font-mono">{{ current }}</span>
-    <span class="text-gray-400 dark:text-gray-500">/</span>
+    <span :class="separatorClass">/</span>
     <span class="font-mono">{{ max }}</span>
     <span v-if="suffix" class="text-[9px] opacity-60">{{ suffix }}</span>
   </span>
