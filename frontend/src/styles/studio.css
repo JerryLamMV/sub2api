@@ -1,0 +1,387 @@
+/*
+ * Studio（无限画布风格生图工作台）视觉样式。
+ * 作用域限定在 .studio-app 内，不污染 sub2api 其他页面。
+ * 设计令牌对齐目标站点（shadcn / neutral + stone 色板）。
+ */
+
+.studio-app {
+  --st-bg: #ffffff;
+  --st-fg: #0a0a0a;
+  --st-card: #ffffff;
+  --st-card-fg: #0a0a0a;
+  --st-border: #e5e5e5;
+  --st-ring: #a1a1a1;
+  --st-muted: #f5f5f5;
+  --st-muted-fg: #737373;
+  --st-accent: #f5f5f5;
+  --st-accent-fg: #171717;
+  --st-sidebar: #fafafa;
+  --st-sidebar-fg: #0a0a0a;
+  --st-sidebar-accent: #f5f5f5;
+  --st-sidebar-accent-fg: #171717;
+  --st-sidebar-border: #e5e5e5;
+  --st-primary: #171717;
+  --st-primary-fg: #fafafa;
+  --st-secondary: #f5f5f5;
+  --st-secondary-fg: #171717;
+  --st-destructive: #e40014;
+  --st-input: #e5e5e5;
+  --st-glass-bg: rgba(255, 255, 255, 0.65);
+  --st-glass-ring: rgba(255, 255, 255, 0.5);
+  --st-glass-shadow: 0 32px 100px rgba(15, 23, 42, 0.22), 0 10px 34px rgba(15, 23, 42, 0.1);
+  --st-glass-shadow-dark: 0 34px 110px rgba(0, 0, 0, 0.58);
+  font-family: 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'Microsoft YaHei',
+    'Helvetica Neue', sans-serif;
+  color: var(--st-fg);
+}
+
+.dark .studio-app {
+  --st-bg: #0a0a0a;
+  --st-fg: #fafafa;
+  --st-card: #171717;
+  --st-card-fg: #fafafa;
+  --st-border: rgba(255, 255, 255, 0.1);
+  --st-ring: #737373;
+  --st-muted: #262626;
+  --st-muted-fg: #a1a1a1;
+  --st-accent: #262626;
+  --st-accent-fg: #fafafa;
+  --st-sidebar: #171717;
+  --st-sidebar-fg: #fafafa;
+  --st-sidebar-accent: #262626;
+  --st-sidebar-accent-fg: #fafafa;
+  --st-sidebar-border: rgba(255, 255, 255, 0.1);
+  --st-primary: #e5e5e5;
+  --st-primary-fg: #171717;
+  --st-secondary: #262626;
+  --st-secondary-fg: #fafafa;
+  --st-destructive: #ff6568;
+  --st-input: rgba(255, 255, 255, 0.15);
+  --st-glass-bg: rgba(12, 10, 9, 0.6);
+  --st-glass-ring: rgba(255, 255, 255, 0.1);
+}
+
+.studio-app .st-bg {
+  background-color: var(--st-bg);
+}
+.studio-app .st-fg {
+  color: var(--st-fg);
+}
+.studio-app .st-border {
+  border-color: var(--st-border);
+}
+.studio-app .st-card {
+  background-color: var(--st-card);
+  border: 1px solid var(--st-border);
+}
+.studio-app .st-muted {
+  background-color: var(--st-muted);
+}
+.studio-app .st-muted-fg {
+  color: var(--st-muted-fg);
+}
+.studio-app .st-accent {
+  background-color: var(--st-accent);
+  color: var(--st-accent-fg);
+}
+.studio-app .st-sidebar {
+  background-color: var(--st-sidebar);
+  color: var(--st-sidebar-fg);
+  border-color: var(--st-sidebar-border);
+}
+
+/* ---------------- 按钮 ---------------- */
+.studio-app .st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border: 1px solid var(--st-border);
+  border-radius: 0.5rem;
+  background: var(--st-bg);
+  color: var(--st-fg);
+  height: 2rem;
+  padding: 0 0.625rem;
+  font-size: 0.8125rem;
+  line-height: 1;
+  font-weight: 400;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease,
+    opacity 0.15s ease;
+  user-select: none;
+  white-space: nowrap;
+}
+.studio-app .st-btn:hover:not(:disabled) {
+  border-color: #d6d3d1;
+  color: #0c0a09;
+}
+.dark .studio-app .st-btn {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.15);
+}
+.dark .studio-app .st-btn:hover:not(:disabled) {
+  border-color: #a6a09b;
+  color: #fafaf9;
+}
+.studio-app .st-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.studio-app .st-btn-primary {
+  background: var(--st-primary);
+  border-color: var(--st-primary);
+  color: var(--st-primary-fg);
+}
+.studio-app .st-btn-primary:hover:not(:disabled) {
+  background: var(--st-primary);
+  border-color: var(--st-primary);
+  color: var(--st-primary-fg);
+  opacity: 0.88;
+}
+.dark .studio-app .st-btn-primary {
+  background: var(--st-primary);
+  border-color: var(--st-primary);
+  color: var(--st-primary-fg);
+}
+.dark .studio-app .st-btn-primary:hover:not(:disabled) {
+  background: var(--st-primary);
+  color: var(--st-primary-fg);
+}
+.studio-app .st-btn-text {
+  background: transparent;
+  border-color: transparent;
+}
+.studio-app .st-btn-dangerous {
+  color: var(--st-destructive);
+  border-color: rgba(228, 0, 20, 0.45);
+}
+.studio-app .st-btn-dangerous:hover:not(:disabled) {
+  color: var(--st-destructive);
+  border-color: var(--st-destructive);
+}
+.studio-app .st-btn-sm {
+  height: 1.75rem;
+  padding: 0 0.5rem;
+  font-size: 0.8125rem;
+}
+.studio-app .st-btn-lg {
+  height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 0.75rem;
+  font-size: 0.875rem;
+}
+.studio-app .st-btn-icon {
+  height: 2rem;
+  width: 2rem;
+  padding: 0;
+}
+.studio-app .st-btn-icon.st-btn-lg {
+  height: 2.75rem;
+  width: 2.75rem;
+}
+.studio-app .st-btn-block {
+  width: 100%;
+}
+.studio-app .st-btn.h-9 {
+  height: 2.25rem;
+}
+.studio-app .st-btn.h-8 {
+  height: 2rem;
+}
+.studio-app .st-btn.px-1 {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+/* ---------------- 表单 ---------------- */
+.studio-app .st-input,
+.studio-app .st-select,
+.studio-app .st-textarea {
+  width: 100%;
+  border: 1px solid var(--st-border);
+  border-radius: 0.75rem;
+  background: var(--st-bg);
+  color: var(--st-fg);
+  font-size: 0.875rem;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.studio-app .st-input,
+.studio-app .st-select {
+  height: 2.75rem;
+  padding: 0 0.75rem;
+}
+.studio-app .st-textarea {
+  padding: 0.625rem 0.75rem;
+  resize: none;
+  line-height: 1.5;
+}
+.studio-app .st-input:focus,
+.studio-app .st-select:focus,
+.studio-app .st-textarea:focus {
+  border-color: var(--st-ring);
+  box-shadow: 0 0 0 2px rgba(161, 161, 161, 0.2);
+}
+.studio-app .st-input::placeholder,
+.studio-app .st-textarea::placeholder {
+  color: var(--st-muted-fg);
+}
+.dark .studio-app .st-select option {
+  background: #171717;
+  color: #fafafa;
+}
+
+/* ---------------- 标签 ---------------- */
+.studio-app .st-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid var(--st-border);
+  border-radius: 0.375rem;
+  background: var(--st-muted);
+  color: var(--st-fg);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.studio-app .st-tag-blue {
+  background: #dbeafe;
+  border-color: #90c5ff;
+  color: #1447e6;
+}
+.dark .studio-app .st-tag-blue {
+  background: rgba(0, 188, 254, 0.16);
+  border-color: rgba(0, 188, 254, 0.35);
+  color: #77d4ff;
+}
+
+/* ---------------- 分段控件 ---------------- */
+.studio-app .st-segment {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--st-border);
+  border-radius: 0.5rem;
+  background: var(--st-muted);
+  padding: 0.125rem;
+}
+.studio-app .st-segment-item {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.625rem;
+  padding: 0 0.375rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--st-muted-fg);
+  font-size: 0.75rem;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.studio-app .st-segment-item:hover:not(:disabled) {
+  color: var(--st-fg);
+}
+.studio-app .st-segment-item.is-active {
+  background: var(--st-bg);
+  color: var(--st-fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.dark .studio-app .st-segment-item.is-active {
+  background: #171717;
+  color: #fafafa;
+}
+.studio-app .st-segment-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* ---------------- 底部玻璃编排器 ---------------- */
+.studio-app .st-glass {
+  background: var(--st-glass-bg);
+  box-shadow: var(--st-glass-shadow);
+  --tw-ring-color: var(--st-glass-ring);
+  backdrop-filter: blur(40px);
+  -webkit-backdrop-filter: blur(40px);
+}
+.dark .studio-app .st-glass {
+  box-shadow: var(--st-glass-shadow-dark);
+}
+
+/* ---------------- 侧边栏 ---------------- */
+.studio-app .st-sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--st-muted-fg);
+  transition: background-color 0.15s ease, color 0.15s ease;
+  overflow: hidden;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.studio-app .st-sidebar-link:hover {
+  background: color-mix(in srgb, var(--st-sidebar-accent) 50%, transparent);
+  color: var(--st-sidebar-accent-fg);
+}
+.studio-app .st-sidebar-link.is-active {
+  background: var(--st-sidebar-accent);
+  color: var(--st-sidebar-accent-fg);
+  font-weight: 500;
+}
+.studio-app .st-sidebar-collapsed-label {
+  transition: opacity 0.15s ease;
+  white-space: nowrap;
+}
+html.studio-sidebar-collapsed .studio-app .st-sidebar-collapsed-label {
+  opacity: 0;
+  width: 0;
+  overflow: hidden;
+}
+
+/* ---------------- 滚动条 ---------------- */
+.studio-app .st-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(120, 113, 108, 0.35) transparent;
+}
+.studio-app .st-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.studio-app .st-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.35);
+  border-radius: 9999px;
+}
+
+/* 隐藏数字输入框默认上下箭头，视觉更接近目标站点 */
+.studio-app input[type='number']::-webkit-outer-spin-button,
+.studio-app input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.studio-app input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* ---------------- 动画 ---------------- */
+@keyframes st-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+}
+.studio-app .st-pulse {
+  animation: st-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}

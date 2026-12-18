@@ -12,6 +12,7 @@ import {
 import type { ApiKey, Group } from '@/types'
 
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<div><slot /></div>' } }))
+vi.mock('@/components/studio/StudioShell.vue', () => ({ default: { template: '<div><slot /></div>' } }))
 // BaseDialog 用 Teleport 挂到 body，这里替换成同步渲染的桩，便于断言弹窗内容
 vi.mock('@/components/common/BaseDialog.vue', () => ({
   default: {
@@ -189,10 +190,8 @@ describe('ImageStudioView auto-create key dialog', () => {
     expect(wrapper.find('[data-testid="studio-autokey-dialog"]').exists()).toBe(false)
     expect(wrapper.find('textarea').exists()).toBe(true)
     expect(findButton(wrapper, 'imageStudio.actions.generate')).toBeDefined()
-    const keySelect = wrapper
-      .findAllComponents(Select)
-      .find((candidate) => candidate.props('id') === 'studio-key-select')
-    expect(keySelect?.props('modelValue')).toBe(5)
+    expect(fetchGatewayModelsMock).toHaveBeenCalledWith('sk-new')
+    expect(localStorage.getItem('imagestudio.key_id')).toBe('5')
   })
 
   it('two eligible groups: the dialog shows a group select defaulting to the first eligible group', async () => {

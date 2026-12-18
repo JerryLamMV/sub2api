@@ -230,6 +230,7 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/studio',
+    alias: '/studio/image',
     name: 'ImageStudio',
     component: () => import('@/views/user/ImageStudioView.vue'),
     meta: {
@@ -238,6 +239,61 @@ const routes: RouteRecordRaw[] = [
       title: 'Image Studio',
       titleKey: 'imageStudio.title',
       descriptionKey: 'imageStudio.description'
+    }
+  },
+  {
+    path: '/studio/assets',
+    name: 'StudioAssets',
+    component: () => import('@/views/user/StudioAssetsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'My Assets',
+      titleKey: 'imageStudio.shell.navMyAssets'
+    }
+  },
+  {
+    path: '/studio/prompts',
+    name: 'StudioPrompts',
+    component: () => import('@/views/user/StudioPromptsView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Prompt Library',
+      titleKey: 'imageStudio.shell.navPrompts'
+    }
+  },
+  {
+    path: '/studio/canvas',
+    name: 'StudioCanvasPlaceholder',
+    component: () => import('@/views/user/StudioPlaceholderView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'My Canvas',
+      titleKey: 'imageStudio.shell.navMyCanvas'
+    }
+  },
+  {
+    path: '/studio/video',
+    name: 'StudioVideoPlaceholder',
+    component: () => import('@/views/user/StudioPlaceholderView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Video Studio',
+      titleKey: 'imageStudio.shell.navVideo'
+    }
+  },
+  {
+    path: '/studio/inbox',
+    name: 'StudioInboxPlaceholder',
+    component: () => import('@/views/user/StudioPlaceholderView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Inbox',
+      titleKey: 'imageStudio.shell.navInbox'
     }
   },
   {
