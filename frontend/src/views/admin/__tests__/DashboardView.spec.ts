@@ -143,7 +143,8 @@ describe('admin DashboardView', () => {
     expect(chart.props('data').datasets[0].data).toEqual([5])
   })
 
-  it('uses last 24 hours as default dashboard range', async () => {
+  it('defaults dashboard charts and ranking to today in local time', async () => {
+    const today = formatLocalDate(new Date())
     mount(DashboardView, {
       global: {
         stubs: {
@@ -161,14 +162,10 @@ describe('admin DashboardView', () => {
 
     await flushPromises()
 
-    const now = new Date()
-    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
-
+    const range = { start_date: today, end_date: today }
     expect(getSnapshotV2).toHaveBeenCalledTimes(1)
-    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({
-      start_date: formatLocalDate(yesterday),
-      end_date: formatLocalDate(now),
-      granularity: 'hour'
-    }))
+    expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ ...range, granularity: 'hour' }))
+    expect(getUserUsageTrend).toHaveBeenCalledWith(expect.objectContaining({ ...range, granularity: 'hour' }))
+    expect(getUserSpendingRanking).toHaveBeenCalledWith(expect.objectContaining(range))
   })
 })
