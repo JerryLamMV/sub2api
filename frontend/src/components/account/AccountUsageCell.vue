@@ -1,5 +1,5 @@
 <template>
-  <div ref="rootRef" v-if="showUsageWindows" :aria-busy="loading || activeQueryLoading">
+  <div ref="rootRef" v-if="showUsageWindows" class="account-usage" :aria-busy="loading || activeQueryLoading">
     <!-- Anthropic OAuth and Setup Token accounts: fetch real usage data -->
     <template
       v-if="
@@ -694,7 +694,7 @@
   </div>
 
   <!-- Non-OAuth/Setup-Token accounts -->
-  <div ref="rootRef" v-else>
+  <div ref="rootRef" v-else class="account-usage">
     <!-- Gemini API Key accounts: show quota info -->
     <AccountQuotaInfo v-if="account.platform === 'gemini' && !isGeminiThirdPartyApiKey" :account="account" />
     <!-- Key/Bedrock accounts: show today stats + optional quota bars -->
@@ -1927,3 +1927,34 @@ onUnmounted(() => {
   desktopViewportMediaQuery = null
 })
 </script>
+
+<style scoped>
+.account-usage :deep(:is(.text-\[9px\], .text-\[10px\], .text-xs)) {
+  color: #000000;
+}
+
+.dark .account-usage :deep(:is(.text-\[9px\], .text-\[10px\], .text-xs)) {
+  color: #FFFFFF;
+}
+
+:deep(.text-\[9px\]) {
+  font-size: 13px;
+}
+
+:deep(.text-\[10px\]) {
+  font-size: 14px;
+}
+
+:deep(.text-xs) {
+  font-size: calc(0.75rem + 4px);
+  line-height: 1.25;
+}
+
+:deep(.flex.text-\[9px\]) {
+  flex-wrap: wrap;
+}
+
+:deep(.text-right.w-\[32px\]) {
+  min-width: max-content;
+}
+</style>
