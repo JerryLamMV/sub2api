@@ -139,12 +139,13 @@ func ContentModerationCategories() []string {
 }
 
 type ContentModerationConfig struct {
-	Engine   string                         `json:"engine,omitempty"`
-	TypeSafe *ContentModerationEngineConfig `json:"typesafe,omitempty"`
-	Enabled  bool                           `json:"enabled"`
-	Mode     string                         `json:"mode"`
-	BaseURL  string                         `json:"base_url"`
-	Model    string                         `json:"model"`
+	redaction SecurityRedaction
+	Engine    string                         `json:"engine,omitempty"`
+	TypeSafe  *ContentModerationEngineConfig `json:"typesafe,omitempty"`
+	Enabled   bool                           `json:"enabled"`
+	Mode      string                         `json:"mode"`
+	BaseURL   string                         `json:"base_url"`
+	Model     string                         `json:"model"`
 	// ProxyID 指定审计请求使用的代理服务器（IP管理-代理服务器），nil 表示直连。
 	ProxyID              *int64                       `json:"proxy_id,omitempty"`
 	APIKey               string                       `json:"api_key,omitempty"`
@@ -691,6 +692,23 @@ func (s *ContentModerationService) GetConfig(ctx context.Context) (*ContentModer
 	return s.engineConfigViewWithContext(ctx, cfg)
 }
 
+func (s *ContentModerationService) SetObservationRecording(ctx context.Context, enabled bool) error {
+	writer, ok := s.settingRepo.(interface {
+		SetObservationRecording(context.Context, bool) (bool, error)
+	})
+	if !ok {
+		return errors.New("observation settings unavailable")
+	}
+	updated, err := writer.SetObservationRecording(ctx, enabled)
+	if err != nil {
+		return err
+	}
+	if !updated {
+		return infraerrors.Conflict("OBSERVATION_REQUIRED", "Refresh the audit mode before editing recording settings")
+	}
+	return nil
+}
+
 func (s *ContentModerationService) UpdateConfig(ctx context.Context, input UpdateContentModerationConfigInput) (*ContentModerationConfigView, error) {
 	cfg, err := s.loadConfig(ctx)
 	if err != nil {
@@ -1010,10 +1028,10 @@ func (s *ContentModerationService) Check(ctx context.Context, input ContentModer
 					"endpoint", input.Endpoint,
 					"protocol", input.Protocol,
 					"keyword_blocking_mode", cfg.KeywordBlockingMode,
-					"keyword", keyword)
+					"keyword", cfg.redaction.Mask(keyword))
 				scores := map[string]float64{contentModerationKeywordCategory: 1.0}
 				log := s.buildLog(input, cfg, ContentModerationActionKeywordBlock, true, contentModerationKeywordCategory, 1.0, scores, keywordText, nil, nil, "")
-				log.MatchedKeyword = keyword
+				log.MatchedKeyword = cfg.redaction.Mask(keyword)
 				s.enqueueRecord(input, cfg, log, (ContentModerationInput{Text: keywordText}).Hash(), false, true)
 				return &ContentModerationDecision{
 					Allowed:         false,
@@ -1600,7 +1618,17 @@ func (s *ContentModerationService) ListLogs(ctx context.Context, filter ContentM
 	if filter.Pagination.SortOrder == "" {
 		filter.Pagination.SortOrder = pagination.SortOrderDesc
 	}
-	return s.repo.ListLogs(ctx, filter)
+	items, page, err := s.repo.ListLogs(ctx, filter)
+	if err != nil || len(items) == 0 {
+		return items, page, err
+	}
+	p, _ := readSecurityRedaction(ctx, s.settingRepo)
+	for i := range items {
+		items[i].InputExcerpt = p.Mask(items[i].InputExcerpt)
+		items[i].Error = p.Mask(redactContentModerationSecrets(items[i].Error))
+		items[i].MatchedKeyword = p.Mask(items[i].MatchedKeyword)
+	}
+	return items, page, nil
 }
 
 func (s *ContentModerationService) UnbanUser(ctx context.Context, userID int64) (*ContentModerationUnbanUserResult, error) {
@@ -1868,7 +1896,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 	values, err := s.settingRepo.GetMultiple(ctx, []string{
 		SettingKeyRiskControlEnabled,
 		SettingKeyContentModerationConfig,
-		SettingKeyCyberPolicyUserAllowlist,
+		SettingKeyCyberPolicyUserAllowlist, SettingKeySecurityRedaction,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get content moderation runtime settings: %w", err)
@@ -1878,7 +1906,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 		return nil, err
 	}
 	rawConfig := values[SettingKeyContentModerationConfig]
-	configDigest := sha256.Sum256([]byte(rawConfig))
+	configDigest := sha256.Sum256([]byte(rawConfig + "\x00" + values[SettingKeySecurityRedaction]))
 	if current := s.runtimeSnapshot.Load(); current != nil && current.configDigest == configDigest {
 		snapshot := &contentModerationRuntimeSnapshot{
 			allowlistedUsers:   allowlistedUsers,
@@ -1899,6 +1927,7 @@ func (s *ContentModerationService) refreshRuntimeSnapshot(ctx context.Context) (
 		return nil, err
 	}
 	cfg = cfg.effectiveEngine(cfg.Engine)
+	cfg.redaction, _ = ParseSecurityRedaction(values[SettingKeySecurityRedaction])
 	snapshot := &contentModerationRuntimeSnapshot{
 		allowlistedUsers:   allowlistedUsers,
 		riskControlEnabled: values[SettingKeyRiskControlEnabled] == "true",
@@ -1936,6 +1965,7 @@ func (s *ContentModerationService) replaceRuntimeConfig(cfg *ContentModerationCo
 	if current == nil {
 		return
 	}
+	config.redaction = current.config.redaction
 	s.runtimeSnapshot.Store(&contentModerationRuntimeSnapshot{
 		allowlistedUsers:   current.allowlistedUsers,
 		riskControlEnabled: current.riskControlEnabled,
@@ -2230,10 +2260,10 @@ func (s *ContentModerationService) buildLog(input ContentModerationCheckInput, c
 		HighestScore:      highestScore,
 		CategoryScores:    cloneFloatMap(scores),
 		ThresholdSnapshot: cloneFloatMap(cfg.Thresholds),
-		InputExcerpt:      trimRunes(redactContentModerationSecrets(text), maxModerationExcerptRunes),
+		InputExcerpt:      trimRunes(redactContentModerationSecrets(cfg.redaction.Mask(text)), maxModerationExcerptRunes),
 		UpstreamLatencyMS: latency,
 		QueueDelayMS:      queueDelay,
-		Error:             errText,
+		Error:             redactContentModerationSecrets(cfg.redaction.Mask(errText)),
 	}
 }
 
@@ -3425,7 +3455,7 @@ func (s *ContentModerationService) RecordCyberPolicyEvent(ctx context.Context, i
 		Flagged:         true,
 		HighestCategory: "cyber_policy",
 		HighestScore:    1.0,
-		Error:           trimRunes(redactContentModerationSecrets(errBody), maxModerationExcerptRunes*4),
+		Error:           trimRunes(redactContentModerationSecrets(runtimeSnapshot.config.redaction.Mask(errBody)), maxModerationExcerptRunes*4),
 		CreatedAt:       time.Now(),
 	}
 	// 开关开时 cyber_policy 不参与封号计数：当次不判定（此处跳过），

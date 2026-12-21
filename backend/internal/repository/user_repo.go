@@ -294,6 +294,10 @@ func (r *userRepository) Update(ctx context.Context, userIn *service.User, field
 	oldEmail := existing.Email
 
 	updateOp := txClient.User.UpdateOneID(userIn.ID)
+	// A concurrent promotion must invalidate a pending admin edit.
+	if fields.Role || fields.Email || fields.PasswordHash || fields.Status {
+		updateOp = updateOp.Where(dbuser.IsSuperAdminEQ(userIn.IsSuperAdmin))
+	}
 	if fields.Email {
 		updateOp = updateOp.SetEmail(userIn.Email)
 	}

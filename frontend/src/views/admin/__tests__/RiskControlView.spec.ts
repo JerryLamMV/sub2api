@@ -52,6 +52,7 @@ vi.mock('@/api/admin', () => ({
   },
 }))
 
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isSuperAdmin: true }) }))
 vi.mock('@/stores/app', () => ({
   useAppStore: () => ({
     showError,

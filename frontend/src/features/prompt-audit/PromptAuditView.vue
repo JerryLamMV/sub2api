@@ -41,7 +41,7 @@
           <div v-show="activeTab === 'config'" data-test="tab-panel-config">
             <RuntimeOverview :runtime="runtime" :loading="loading.runtime" :error="loadErrors.runtime" @refresh="loadRuntime" />
 
-            <template v-if="draft">
+            <template v-if="draft && auth.isSuperAdmin">
               <EndpointPool
                 :endpoints="draft.endpoints"
                 :probe-results="probeResults"
@@ -52,6 +52,7 @@
               <div v-if="loadErrors.groups" role="alert" class="mt-5 rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">{{ loadErrors.groups }}</div>
               <PolicyPanel :draft="draft" :groups="groups" @update:draft="replaceDraft" />
             </template>
+            <p v-else-if="draft" class="my-4 text-sm text-gray-500">{{ t('admin.promptAudit.security.readOnly') }}</p>
           </div>
 
           <div v-show="activeTab === 'events'" data-test="tab-panel-events">
@@ -90,7 +91,7 @@
       </template>
     </div>
 
-    <div v-if="draft && activeTab === 'config'" class="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-12px_35px_rgba(15,23,42,0.08)] backdrop-blur dark:border-dark-700/80 dark:bg-dark-900/95 dark:shadow-[0_-12px_35px_rgba(0,0,0,0.35)] lg:left-64">
+    <div v-if="auth.isSuperAdmin && draft && activeTab === 'config'" class="fixed inset-x-0 bottom-0 z-30 border-t border-gray-200 bg-white/95 px-4 py-3 shadow-[0_-12px_35px_rgba(15,23,42,0.08)] backdrop-blur dark:border-dark-700/80 dark:bg-dark-900/95 dark:shadow-[0_-12px_35px_rgba(0,0,0,0.35)] lg:left-64">
       <div class="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
           <SaveToggle :label="t('admin.promptAudit.saveBar.enabled')" :model-value="draft.enabled" data-test="enabled-toggle" @update:model-value="setEnabled" />
@@ -139,7 +140,8 @@
       @confirm="confirmFilterDelete"
       @criteria-change="clearDeletePreview"
     />
-    <EventDetailDialog :show="showEventDetail" :event="activeEvent" :loading="loading.detail" @close="closeEventDetail" />
+    <EventDetailDialog :can-read-original="auth.isSuperAdmin" @original="readOriginal" :show="showEventDetail" :event="activeEvent" :loading="loading.detail" @close="closeEventDetail" />
+    <TotpStepUpDialog :controller="stepUp" />
   </AppLayout>
 </template>
 
@@ -148,6 +150,9 @@ import { computed, defineComponent, h, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
+import { useAuthStore } from '@/stores/auth'
+import { useStepUp, isStepUpCancelled, isStepUpBlocked } from '@/composables/useStepUp'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
 import RuntimeOverview from './components/RuntimeOverview.vue'
@@ -173,6 +178,8 @@ import { buildUpdateRequest, cloneData, configToDraft, draftFingerprint, emptyEv
 
 const { t, locale } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
+const stepUp = useStepUp()
 type PromptAuditPageTab = 'config' | 'events'
 const activeTab = ref<PromptAuditPageTab>('events')
 const pageTabs = computed(() => [
@@ -314,12 +321,15 @@ async function saveConfig() {
   if (!draft.value || !dirty.value) return
   loading.saving = true
   try {
-    const saved = await promptAuditAPI.updateConfig(buildUpdateRequest(draft.value))
+    const payload = buildUpdateRequest(draft.value)
+    const saved = await stepUp.run(() => promptAuditAPI.updateConfig(payload))
     serverConfig.value = configToDraft(saved)
     draft.value = configToDraft(saved)
     appStore.showSuccess(t('admin.promptAudit.messages.saved'))
     await loadRuntime()
   } catch (error) {
+    if (isStepUpCancelled(error)) return
+    if (isStepUpBlocked(error)) return appStore.showError(t('stepUp.notEnabled'))
     const code = extractApiErrorCode(error)
     appStore.showError(errorMessage(error, code === 'prompt_audit_config_conflict' ? 'admin.promptAudit.errors.prompt_audit_config_conflict' : 'admin.promptAudit.errors.saveConfig'))
   } finally {
@@ -330,11 +340,13 @@ async function runProbe(endpoint: PromptAuditEndpointDraft) {
   if (probingIds.value.includes(endpoint.id)) return
   probingIds.value = [...probingIds.value, endpoint.id]
   try {
-    const result = await promptAuditAPI.probeEndpoint(endpoint)
+    const result = await stepUp.run(() => promptAuditAPI.probeEndpoint(endpoint))
     probeResults[endpoint.id] = result
     if (result.ok) appStore.showSuccess(t('admin.promptAudit.messages.probeSucceeded'))
     else appStore.showError(`${result.error_code || result.status}: ${result.message}`)
   } catch (error) {
+    if (isStepUpCancelled(error)) return
+    if (isStepUpBlocked(error)) return appStore.showError(t('stepUp.notEnabled'))
     appStore.showError(errorMessage(error, 'admin.promptAudit.errors.probe'))
   } finally {
     probingIds.value = probingIds.value.filter((id) => id !== endpoint.id)
@@ -361,6 +373,18 @@ async function openEvent(id: number) {
   try { activeEvent.value = await promptAuditAPI.getEvent(id) }
   catch (error) { appStore.showError(errorMessage(error, 'admin.promptAudit.errors.loadDetail')); showEventDetail.value = false }
   finally { loading.detail = false }
+}
+async function readOriginal() {
+  const event = activeEvent.value
+  if (!event || !auth.isSuperAdmin) return
+  try {
+    const text = await stepUp.run(() => promptAuditAPI.getOriginal(event.id))
+    if (event !== activeEvent.value || !showEventDetail.value) return
+    if (text) event.snapshot.full_prompt = text
+    else appStore.showError(t('admin.promptAudit.security.unavailable'))
+  } catch (error) {
+    if (!isStepUpCancelled(error)) appStore.showError(t(isStepUpBlocked(error) ? 'stepUp.notEnabled' : 'admin.promptAudit.security.unavailable'))
+  }
 }
 function closeEventDetail() { showEventDetail.value = false; activeEvent.value = null }
 function requestSingleDelete(id: number) { deleteRequest.mode = 'single'; deleteRequest.ids = [id] }

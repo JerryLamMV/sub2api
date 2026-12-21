@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
 const (
@@ -114,6 +116,8 @@ func (r *PostgreSQLRepository) CreateStagingWithCapacity(ctx context.Context, sn
 	if maxAttempts <= 0 {
 		maxAttempts = 3
 	}
+	policy := promptRedaction(ctx, tx)
+	snapshot.RedactedPreview = policy.Mask(snapshot.RedactedPreview)
 	job, err := insertJob(ctx, tx, snapshot.Redacted(), ModeAsync, configVersion, "staging", maxAttempts)
 	if err != nil {
 		return nil, err
@@ -187,7 +191,7 @@ func (r *PostgreSQLRepository) Complete(ctx context.Context, job *Job, result *N
 	}
 	var event *Event
 	if shouldStorePromptAuditEvent(result.Decision, storePassEvents) {
-		event, err = insertEvent(ctx, tx, job.ID, job.Snapshot.Redacted(), job.ConfigVersion, result)
+		event, err = insertEvent(ctx, tx, job.ID, job.Snapshot.Redacted(), job.ConfigVersion, result, promptRedaction(ctx, tx))
 		if err != nil {
 			return nil, err
 		}
@@ -287,13 +291,15 @@ func (r *PostgreSQLRepository) RecordBlocking(ctx context.Context, snapshot Prom
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	policy := promptRedaction(ctx, tx)
+	snapshot.RedactedPreview = policy.Mask(snapshot.RedactedPreview)
 	job, err := insertJob(ctx, tx, snapshot.Redacted(), ModeBlocking, configVersion, "done", 1)
 	if err != nil {
 		return nil, err
 	}
 	var event *Event
 	if shouldStorePromptAuditEvent(result.Decision, storePassEvents) {
-		event, err = insertEvent(ctx, tx, job.ID, snapshot.Redacted(), configVersion, result)
+		event, err = insertEvent(ctx, tx, job.ID, snapshot.Redacted(), configVersion, result, policy)
 		if err != nil {
 			return nil, err
 		}
@@ -334,13 +340,28 @@ func insertJob(ctx context.Context, queryer sqlQueryer, snapshot PromptSnapshot,
 	return scanJob(row)
 }
 
-func insertEvent(ctx context.Context, queryer sqlQueryer, jobID int64, snapshot PromptSnapshot, configVersion int64, result *NormalizedResult) (*Event, error) {
+// Read at commit time so pending async jobs cannot retain prompts after storage is disabled.
+func promptRedaction(ctx context.Context, q sqlQueryer) service.SecurityRedaction {
+	var raw string
+	err := q.QueryRowContext(ctx, "SELECT value FROM settings WHERE key=$1", service.SettingKeySecurityRedaction).Scan(&raw)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return service.ClosedSecurityRedaction()
+	}
+	policy, _ := service.ParseSecurityRedaction(raw)
+	return policy
+}
+
+func insertEvent(ctx context.Context, queryer sqlQueryer, jobID int64, snapshot PromptSnapshot, configVersion int64, result *NormalizedResult, policy service.SecurityRedaction) (*Event, error) {
+	if !policy.StoreFullPrompt {
+		snapshot.FullPrompt = ""
+	}
+	snapshot.RedactedPreview = policy.Mask(snapshot.RedactedPreview)
 	categories, _ := json.Marshal(result.Categories)
 	matched, _ := json.Marshal(result.MatchedScanners)
 	scores, _ := json.Marshal(result.ScannerScores)
 	evidence := make(map[string]string, len(result.ScannerEvidence))
 	for key, value := range result.ScannerEvidence {
-		evidence[key] = RedactPreview(value, 160)
+		evidence[key] = RedactPreview(policy.Mask(value), 160)
 	}
 	evidenceJSON, _ := json.Marshal(evidence)
 	row := queryer.QueryRowContext(ctx, `

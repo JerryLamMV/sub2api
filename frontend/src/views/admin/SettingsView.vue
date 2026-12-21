@@ -7394,7 +7394,8 @@
           </div>
         </div>
 
-        <div class="card">
+        <SecurityRedaction v-if="auth.isSuperAdmin && activeTab === 'features'" :step-up="settingsStepUp" />
+        <div v-if="auth.isSuperAdmin" class="card">
           <div class="border-b border-gray-100 px-6 py-4 dark:border-dark-700">
             <h2 class="text-lg font-semibold text-gray-900 dark:text-white">
               {{ t('admin.settings.features.riskControl.title') }}
@@ -8991,6 +8992,8 @@ import PaymentProviderList from "@/components/payment/PaymentProviderList.vue";
 import PaymentProviderDialog from "@/components/payment/PaymentProviderDialog.vue";
 import GroupBadge from "@/components/common/GroupBadge.vue";
 import GroupOptionItem from "@/components/common/GroupOptionItem.vue";
+import SecurityRedaction from "@/views/admin/settings/SecurityRedaction.vue";
+import { useAuthStore } from "@/stores/auth";
 import Toggle from "@/components/common/Toggle.vue";
 import ProxySelector from "@/components/common/ProxySelector.vue";
 import ImageUpload from "@/components/common/ImageUpload.vue";
@@ -9038,6 +9041,7 @@ const { t, locale } = useI18n();
 const appStore = useAppStore();
 // 关闭 step-up 开关是敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 码重试
 const settingsStepUp = useStepUp();
+const auth = useAuthStore();
 const adminSettingsStore = useAdminSettingsStore();
 const isZhLocale = computed(() => locale.value.startsWith("zh"));
 
@@ -11667,11 +11671,12 @@ async function saveSettings() {
       ),
       // Payment configuration
       payment_enabled: form.payment_enabled,
-      risk_control_enabled: form.risk_control_enabled,
-      cyber_policy_user_allowlist: form.cyber_policy_user_allowlist,
-      cyber_session_block_enabled: form.cyber_session_block_enabled,
-      cyber_session_block_ttl_seconds:
-        Number(form.cyber_session_block_ttl_seconds) || 3600,
+      ...(auth.isSuperAdmin && {
+        risk_control_enabled: form.risk_control_enabled,
+        cyber_policy_user_allowlist: form.cyber_policy_user_allowlist,
+        cyber_session_block_enabled: form.cyber_session_block_enabled,
+        cyber_session_block_ttl_seconds: Number(form.cyber_session_block_ttl_seconds) || 3600,
+      }),
       payment_min_amount: Number(form.payment_min_amount) || 0,
       payment_max_amount: Number(form.payment_max_amount) || 0,
       payment_daily_limit: Number(form.payment_daily_limit) || 0,

@@ -110,6 +110,10 @@ export const promptAuditAPI = {
   getRuntime,
   listEvents,
   getEvent,
+  async getOriginal(id: number) {
+    const { data } = await apiClient.get<{ full_prompt: string }>(`${basePath}/events/${id}/original`)
+    return data.full_prompt
+  },
   deleteEvent,
   batchDeleteEvents,
   previewDelete,

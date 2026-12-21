@@ -109,7 +109,13 @@ func (h *PromptAdminHandler) ListEvents(c *gin.Context) {
 	response.Success(c, result)
 }
 
+func (h *PromptAdminHandler) GetOriginal(c *gin.Context) {
+	h.getEvent(c, true)
+}
 func (h *PromptAdminHandler) GetEvent(c *gin.Context) {
+	h.getEvent(c, false)
+}
+func (h *PromptAdminHandler) getEvent(c *gin.Context, original bool) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
 		response.ErrorFrom(c, infraerrors.BadRequest("prompt_audit_invalid_event_id", "事件 ID 无效"))
@@ -124,7 +130,14 @@ func (h *PromptAdminHandler) GetEvent(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, event)
+	if original {
+		middleware.SetAuditExtra(c, gin.H{"event_id": id})
+		response.Success(c, gin.H{"full_prompt": event.Snapshot.FullPrompt})
+		return
+	}
+	safe := *event
+	safe.Snapshot.FullPrompt = ""
+	response.Success(c, &safe)
 }
 
 func (h *PromptAdminHandler) DeleteEvent(c *gin.Context) {

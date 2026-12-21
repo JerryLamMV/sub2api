@@ -509,6 +509,29 @@ func (h *SettingHandler) UpdateSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
+	// Never replay a stale security setting when saving unrelated fields.
+	securityChange := false
+	for key, changed := range map[string]bool{
+		service.SettingKeyRiskControlEnabled:          req.RiskControlEnabled != nil && *req.RiskControlEnabled != previousSettings.RiskControlEnabled,
+		service.SettingKeyCyberPolicyUserAllowlist:    req.CyberPolicyUserAllowlist != nil && *req.CyberPolicyUserAllowlist != previousSettings.CyberPolicyUserAllowlist,
+		service.SettingKeyCyberSessionBlockEnabled:    req.CyberSessionBlockEnabled != nil && *req.CyberSessionBlockEnabled != previousSettings.CyberSessionBlockEnabled,
+		service.SettingKeyCyberSessionBlockTTLSeconds: req.CyberSessionBlockTTLSeconds != nil && *req.CyberSessionBlockTTLSeconds != previousSettings.CyberSessionBlockTTLSeconds,
+	} {
+		if changed {
+			securityChange = true
+		} else {
+			omitted[key] = struct{}{}
+		}
+	}
+	if securityChange {
+		if !middleware.IsSuperAdmin(c) {
+			middleware.AbortWithError(c, 403, "SUPER_ADMIN_REQUIRED", "Super administrator session required")
+			return
+		}
+		if !middleware.EnforceStepUpAlways(c, h.totpService, h.userService) {
+			return
+		}
+	}
 	previousAuthSourceDefaults, err := h.settingService.GetAuthSourceDefaultSettings(c.Request.Context())
 	if err != nil {
 		response.ErrorFrom(c, err)

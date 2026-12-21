@@ -226,6 +226,7 @@ func validateJWTForAdmin(
 	c.Set(ContextKeyAuthEmail, user.Email)
 	c.Set(ContextKeySessionID, claims.SessionID)
 	c.Set("auth_method", "jwt")
+	c.Set("is_super_admin", user.IsSuperAdmin)
 
 	return true
 }

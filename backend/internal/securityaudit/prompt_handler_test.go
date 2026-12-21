@@ -124,6 +124,17 @@ func promptAdminRequest(t *testing.T, router http.Handler, method, path string, 
 	return recorder
 }
 
+func TestSecurityRedactionDetailNeverIncludesOriginal(t *testing.T) {
+	svc := &fakePromptAdminService{get: func(context.Context, int64) (*Event, error) {
+		return &Event{Snapshot: PromptSnapshot{FullPrompt: "not-for-api", RedactedPreview: "safe"}}, nil
+	}}
+	rec := promptAdminRequest(t, promptAdminRouter(svc), "GET", "/admin/prompt-audit/events/1", nil)
+	require.Equal(t, 200, rec.Code)
+	require.Contains(t, rec.Body.String(), "safe")
+	require.NotContains(t, rec.Body.String(), "not-for-api")
+	require.NotContains(t, rec.Body.String(), "full_prompt")
+}
+
 func TestPromptAdminConfigRequiresVersionMapsConflictAndNeverEchoesToken(t *testing.T) {
 	const canary = "prompt-admin-token-canary"
 

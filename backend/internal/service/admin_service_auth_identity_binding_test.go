@@ -35,6 +35,19 @@ func newAdminServiceAuthIdentityBindingTestClient(t *testing.T) *dbent.Client {
 	return client
 }
 
+func TestSuperAdminRequiresAnotherActiveSuperAdmin(t *testing.T) {
+	client := newAdminServiceAuthIdentityBindingTestClient(t)
+	svc := &adminServiceImpl{entClient: client}
+	ctx := context.Background()
+	a := client.User.Create().SetEmail("a@example.org").SetPasswordHash("hash").SetRole(RoleAdmin).SetIsSuperAdmin(true).SaveX(ctx)
+	b := client.User.Create().SetEmail("b@example.org").SetPasswordHash("hash").SetRole(RoleAdmin).SaveX(ctx)
+	require.Error(t, svc.SetSuperAdmin(ctx, a.ID, a.ID, false))
+	require.Error(t, svc.SetSuperAdmin(ctx, b.ID, a.ID, false))
+	require.NoError(t, svc.SetSuperAdmin(ctx, a.ID, b.ID, true))
+	require.NoError(t, svc.SetSuperAdmin(ctx, b.ID, a.ID, false))
+	require.Error(t, svc.SetSuperAdmin(ctx, a.ID, b.ID, false))
+}
+
 func TestAdminServiceBindUserAuthIdentityCreatesCanonicalAndChannelBinding(t *testing.T) {
 	client := newAdminServiceAuthIdentityBindingTestClient(t)
 	ctx := context.Background()

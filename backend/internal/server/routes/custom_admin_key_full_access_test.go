@@ -50,6 +50,15 @@ func TestAdminFullAccessRegisteredRoutesPreserveFullHandlers(t *testing.T) {
 		require.Equal(t, 200, w.Code, tc.path+": "+w.Body.String())
 		require.Contains(t, w.Body.String(), tc.contains)
 	}
+	for _, tc := range []struct{ method, path string }{
+		{"PUT", "/risk-control/config"}, {"PUT", "/prompt-audit/config"}, {"GET", "/prompt-audit/events/1/original"}, {"PUT", "/users/2/super-admin"}, {"PUT", "/settings/security-redaction"},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1/admin"+tc.path, nil)
+		req.Header.Set("x-api-key", key)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, 403, w.Code, tc.path)
+	}
 	// 密钥全权模式仍不跨越真人会话边界。
 	for _, path := range []string{"/api/v1/admin/settings/admin-api-keys", "/api/v1/admin/accounts/data"} {
 		req := httptest.NewRequest("GET", path, nil)

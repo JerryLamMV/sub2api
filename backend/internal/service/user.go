@@ -18,6 +18,7 @@ type User struct {
 	AvatarSHA256   string
 	PasswordHash   string
 	Role           string
+	IsSuperAdmin   bool
 	Balance        float64
 	FrozenBalance  float64
 	Concurrency    int

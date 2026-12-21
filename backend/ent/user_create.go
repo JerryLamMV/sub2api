@@ -102,6 +102,20 @@ func (_c *UserCreate) SetNillableRole(v *string) *UserCreate {
 	return _c
 }
 
+// SetIsSuperAdmin sets the "is_super_admin" field.
+func (_c *UserCreate) SetIsSuperAdmin(v bool) *UserCreate {
+	_c.mutation.SetIsSuperAdmin(v)
+	return _c
+}
+
+// SetNillableIsSuperAdmin sets the "is_super_admin" field if the given value is not nil.
+func (_c *UserCreate) SetNillableIsSuperAdmin(v *bool) *UserCreate {
+	if v != nil {
+		_c.SetIsSuperAdmin(*v)
+	}
+	return _c
+}
+
 // SetBalance sets the "balance" field.
 func (_c *UserCreate) SetBalance(v float64) *UserCreate {
 	_c.mutation.SetBalance(v)
@@ -618,6 +632,10 @@ func (_c *UserCreate) defaults() error {
 		v := user.DefaultRole
 		_c.mutation.SetRole(v)
 	}
+	if _, ok := _c.mutation.IsSuperAdmin(); !ok {
+		v := user.DefaultIsSuperAdmin
+		_c.mutation.SetIsSuperAdmin(v)
+	}
 	if _, ok := _c.mutation.Balance(); !ok {
 		v := user.DefaultBalance
 		_c.mutation.SetBalance(v)
@@ -708,6 +726,9 @@ func (_c *UserCreate) check() error {
 		if err := user.RoleValidator(v); err != nil {
 			return &ValidationError{Name: "role", err: fmt.Errorf(`ent: validator failed for field "User.role": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.IsSuperAdmin(); !ok {
+		return &ValidationError{Name: "is_super_admin", err: errors.New(`ent: missing required field "User.is_super_admin"`)}
 	}
 	if _, ok := _c.mutation.Balance(); !ok {
 		return &ValidationError{Name: "balance", err: errors.New(`ent: missing required field "User.balance"`)}
@@ -816,6 +837,10 @@ func (_c *UserCreate) createSpec() (*User, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Role(); ok {
 		_spec.SetField(user.FieldRole, field.TypeString, value)
 		_node.Role = value
+	}
+	if value, ok := _c.mutation.IsSuperAdmin(); ok {
+		_spec.SetField(user.FieldIsSuperAdmin, field.TypeBool, value)
+		_node.IsSuperAdmin = value
 	}
 	if value, ok := _c.mutation.Balance(); ok {
 		_spec.SetField(user.FieldBalance, field.TypeFloat64, value)
@@ -1220,6 +1245,18 @@ func (u *UserUpsert) SetRole(v string) *UserUpsert {
 // UpdateRole sets the "role" field to the value that was provided on create.
 func (u *UserUpsert) UpdateRole() *UserUpsert {
 	u.SetExcluded(user.FieldRole)
+	return u
+}
+
+// SetIsSuperAdmin sets the "is_super_admin" field.
+func (u *UserUpsert) SetIsSuperAdmin(v bool) *UserUpsert {
+	u.Set(user.FieldIsSuperAdmin, v)
+	return u
+}
+
+// UpdateIsSuperAdmin sets the "is_super_admin" field to the value that was provided on create.
+func (u *UserUpsert) UpdateIsSuperAdmin() *UserUpsert {
+	u.SetExcluded(user.FieldIsSuperAdmin)
 	return u
 }
 
@@ -1636,6 +1673,20 @@ func (u *UserUpsertOne) SetRole(v string) *UserUpsertOne {
 func (u *UserUpsertOne) UpdateRole() *UserUpsertOne {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRole()
+	})
+}
+
+// SetIsSuperAdmin sets the "is_super_admin" field.
+func (u *UserUpsertOne) SetIsSuperAdmin(v bool) *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.SetIsSuperAdmin(v)
+	})
+}
+
+// UpdateIsSuperAdmin sets the "is_super_admin" field to the value that was provided on create.
+func (u *UserUpsertOne) UpdateIsSuperAdmin() *UserUpsertOne {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateIsSuperAdmin()
 	})
 }
 
@@ -2267,6 +2318,20 @@ func (u *UserUpsertBulk) SetRole(v string) *UserUpsertBulk {
 func (u *UserUpsertBulk) UpdateRole() *UserUpsertBulk {
 	return u.Update(func(s *UserUpsert) {
 		s.UpdateRole()
+	})
+}
+
+// SetIsSuperAdmin sets the "is_super_admin" field.
+func (u *UserUpsertBulk) SetIsSuperAdmin(v bool) *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.SetIsSuperAdmin(v)
+	})
+}
+
+// UpdateIsSuperAdmin sets the "is_super_admin" field to the value that was provided on create.
+func (u *UserUpsertBulk) UpdateIsSuperAdmin() *UserUpsertBulk {
+	return u.Update(func(s *UserUpsert) {
+		s.UpdateIsSuperAdmin()
 	})
 }
 

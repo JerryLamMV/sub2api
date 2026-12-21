@@ -1638,7 +1638,22 @@ export async function resetWebSearchUsage(payload: {
   );
 }
 
+export interface SecurityRedaction {
+  version: number
+  extra_keys: string[]
+  store_full_prompt: boolean
+  show_full_prompt_to_super_admin: boolean
+}
+
+const redactionPath = "/admin/settings/security-redaction"
+
 export const settingsAPI = {
+  async getSecurityRedaction() {
+    return (await apiClient.get<SecurityRedaction>(redactionPath)).data
+  },
+  async saveSecurityRedaction(policy: SecurityRedaction) {
+    return (await apiClient.put<SecurityRedaction>(redactionPath, policy)).data
+  },
   getSettings,
   updateSettings,
   testSmtpConnection,

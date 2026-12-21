@@ -25,3 +25,17 @@ func AdminOnly() gin.HandlerFunc {
 		c.Next()
 	}
 }
+
+// IsSuperAdmin accepts only the grant loaded by JWT admin authentication.
+func IsSuperAdmin(c *gin.Context) bool {
+	role, _ := GetUserRoleFromContext(c)
+	return role == service.RoleAdmin && c.GetString("auth_method") == service.AuditAuthMethodJWT && c.GetBool("is_super_admin")
+}
+
+func SuperAdminOnly(c *gin.Context) {
+	if !IsSuperAdmin(c) {
+		AbortWithError(c, 403, "SUPER_ADMIN_REQUIRED", "Super administrator session required")
+		return
+	}
+	c.Next()
+}

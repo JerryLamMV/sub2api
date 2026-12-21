@@ -431,6 +431,9 @@ export async function resetPlatformQuotaWindow(
 }
 
 export const usersAPI = {
+  setSuperAdmin(id: number, enabled: boolean) {
+    return apiClient.put(`/admin/users/${id}/super-admin`, { enabled })
+  },
   list,
   getById,
   create,

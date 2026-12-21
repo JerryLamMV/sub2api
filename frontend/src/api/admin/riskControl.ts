@@ -341,6 +341,9 @@ export async function clearFlaggedHashes(): Promise<ClearFlaggedHashesResponse> 
 }
 
 export const riskControlAPI = {
+  updateObservation(record_non_hits: boolean) {
+    return apiClient.put('/admin/risk-control/observation', { record_non_hits })
+  },
   getConfig,
   updateConfig,
   searchAccounts,

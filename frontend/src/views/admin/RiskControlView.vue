@@ -16,13 +16,20 @@
               <Icon name="refresh" size="sm" :class="statusLoading ? 'animate-spin' : ''" />
               {{ t('admin.riskControl.refreshStatus') }}
             </button>
-            <button type="button" class="btn btn-primary inline-flex items-center gap-2" @click="openSettings">
+            <button v-if="auth.isSuperAdmin" type="button" class="btn btn-primary inline-flex items-center gap-2" @click="openSettings">
               <Icon name="cog" size="sm" />
               {{ t('admin.riskControl.openSettings') }}
             </button>
           </div>
         </div>
 
+        <div v-if="!auth.isSuperAdmin && configForm.mode === 'observe'" class="card flex items-center justify-between gap-4 p-4">
+          <div>
+            <p class="text-sm font-medium">{{ t('admin.riskControl.recordNonHits') }}</p>
+            <p class="text-sm text-gray-500">{{ t('admin.riskControl.recordNonHitsHint') }}</p>
+          </div>
+          <Toggle :model-value="configForm.record_non_hits" :disabled="saving" :aria-label="t('admin.riskControl.recordNonHits')" @update:model-value="saveObservation" />
+        </div>
         <p class="text-sm text-gray-600 dark:text-gray-300" data-test="active-audit-engine">
           {{ t('admin.riskControl.activeEngine', { engine: engineLabel(status?.engine ?? savedEngine) }) }}
         </p>
@@ -1177,6 +1184,7 @@
         </template>
       </BaseDialog>
     </div>
+    <TotpStepUpDialog :controller="stepUp" />
   </AppLayout>
 </template>
 
@@ -1210,6 +1218,9 @@ import type {
   UpdateContentModerationConfig,
 } from '@/api/admin/riskControl'
 import type { AdminGroup, Proxy, SelectOption } from '@/types'
+import { useAuthStore } from '@/stores/auth'
+import { useStepUp, isStepUpCancelled, isStepUpBlocked } from '@/composables/useStepUp'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { useAppStore } from '@/stores/app'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime as formatDateTimeValue } from '@/utils/format'
@@ -1263,6 +1274,8 @@ const riskThresholdCategories = Object.keys(riskThresholdDefaults)
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const auth = useAuthStore()
+const stepUp = useStepUp()
 const defaultBlockMessage = () => t('admin.riskControl.defaultBlockMessage')
 
 const loading = ref(true)
@@ -1927,6 +1940,20 @@ async function loadStatus(silent = true) {
   }
 }
 
+async function saveObservation(enabled: boolean) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await adminAPI.riskControl.updateObservation(enabled)
+    configForm.record_non_hits = enabled
+    appStore.showSuccess(t('admin.riskControl.saved'))
+  } catch (err) {
+    appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.saveFailed')))
+  } finally {
+    saving.value = false
+  }
+}
+
 async function saveConfig() {
   saving.value = true
   try {
@@ -1984,12 +2011,14 @@ async function saveConfig() {
 
     engineDrafts.value[configForm.engine] = captureEngineDraft()
     payload.engine_configs = Object.fromEntries(Object.entries(engineDrafts.value).map(([engine, draft]) => [engine, engineDraftPayload(draft)]))
-    const updated = await adminAPI.riskControl.updateConfig(payload)
+    const updated = await stepUp.run(() => adminAPI.riskControl.updateConfig(payload))
     applyConfig(updated)
     settingsOpen.value = false
     appStore.showSuccess(t('admin.riskControl.saved'))
     await Promise.all([loadStatus(true), loadLogs()])
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return
+    if (isStepUpBlocked(err)) return appStore.showError(t('stepUp.notEnabled'))
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.saveFailed')))
   } finally {
     saving.value = false
@@ -2059,11 +2088,13 @@ async function deleteFlaggedHash() {
   if (!isFlaggedHashInputValid.value || hashActionLoading.value) return
   hashActionLoading.value = true
   try {
-    const result = await adminAPI.riskControl.deleteFlaggedHash(flaggedHashInput.value)
+    const result = await stepUp.run(() => adminAPI.riskControl.deleteFlaggedHash(flaggedHashInput.value))
     flaggedHashInput.value = ''
     await loadStatus(true)
     appStore.showSuccess(result.deleted ? t('admin.riskControl.flaggedHashDeleted') : t('admin.riskControl.flaggedHashNotFound'))
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return
+    if (isStepUpBlocked(err)) return appStore.showError(t('stepUp.notEnabled'))
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.flaggedHashDeleteFailed')))
   } finally {
     hashActionLoading.value = false
@@ -2076,10 +2107,12 @@ async function clearFlaggedHashes() {
   if (!confirmed) return
   hashActionLoading.value = true
   try {
-    const result = await adminAPI.riskControl.clearFlaggedHashes()
+    const result = await stepUp.run(() => adminAPI.riskControl.clearFlaggedHashes())
     await loadStatus(true)
     appStore.showSuccess(t('admin.riskControl.flaggedHashesCleared', { count: result.deleted }))
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return
+    if (isStepUpBlocked(err)) return appStore.showError(t('stepUp.notEnabled'))
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.flaggedHashesClearFailed')))
   } finally {
     hashActionLoading.value = false
@@ -2139,7 +2172,7 @@ async function testApiKeys(useInputKeys: boolean) {
   }
   apiKeyTesting.value = true
   try {
-    const result = await adminAPI.riskControl.testAPIKeys({
+    const result = await stepUp.run(() => adminAPI.riskControl.testAPIKeys({
       engine: configForm.engine,
       thresholds: buildRiskThresholdPayload(),
       api_keys: keys,
@@ -2150,7 +2183,7 @@ async function testApiKeys(useInputKeys: boolean) {
       proxy_id: configForm.proxy_id ?? 0,
       prompt: moderationTestPrompt.value,
       images: moderationTestImages.value,
-    })
+    }))
     moderationTestResult.value = result.audit_result ?? null
     if (useInputKeys) {
       testedApiKeyStatuses.value = result.items.map((item) => ({ ...item, configured: false }))
@@ -2165,6 +2198,8 @@ async function testApiKeys(useInputKeys: boolean) {
       appStore.showSuccess(t('admin.riskControl.apiKeyTestDone', { count: result.items.length }))
     }
   } catch (err: unknown) {
+    if (isStepUpCancelled(err)) return
+    if (isStepUpBlocked(err)) return appStore.showError(t('stepUp.notEnabled'))
     appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.apiKeyTestFailed')))
   } finally {
     apiKeyTesting.value = false

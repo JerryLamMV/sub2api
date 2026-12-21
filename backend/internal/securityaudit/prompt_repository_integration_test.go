@@ -151,6 +151,53 @@ func TestPromptAuditMigrationSchemaAndLeakageGate(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestSuperAdminMigrationAndRedaction(t *testing.T) {
+	db := openPromptAuditIntegrationDB(t)
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	defer tx.Rollback()
+	_, err = tx.Exec(`CREATE TEMP TABLE users(id bigint,role text,status text,created_at int,deleted_at int);
+ INSERT INTO users VALUES(1,'admin','disabled',1,NULL),(2,'user','active',1,NULL),(3,'admin','active',2,3),(4,'admin','active',4,NULL),(5,'admin','active',4,NULL);
+ CREATE TEMP TABLE prompt_audit_events(full_prompt text,redacted_preview text);
+ INSERT INTO prompt_audit_events VALUES('private','safe')`)
+	require.NoError(t, err)
+	for _, file := range []string{"254_super_admin.sql", "255_clear_prompt_audit_originals.sql"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "migrations", file))
+		require.NoError(t, err)
+		_, err = tx.Exec(string(raw))
+		require.NoError(t, err)
+	}
+	var id string
+	require.NoError(t, tx.QueryRow(`SELECT string_agg(id::text,',') FROM users WHERE is_super_admin`).Scan(&id))
+	require.Equal(t, "4", id)
+	var original, preview string
+	require.NoError(t, tx.QueryRow("SELECT full_prompt, redacted_preview FROM prompt_audit_events").Scan(&original, &preview))
+	require.Empty(t, original)
+	require.Equal(t, "safe", preview)
+}
+
+func TestSecurityRedactionQueuedBeforeDisable(t *testing.T) {
+	db := openPromptAuditIntegrationDB(t)
+	repo := NewPostgreSQLRepository(db)
+	ctx := context.Background()
+	_, err := db.Exec(`INSERT INTO settings(key,value) VALUES('security_redaction_policy','{"version":1,"store_full_prompt":true,"extra_keys":["private"]}')`)
+	require.NoError(t, err)
+	snapshot := integrationSnapshot("private")
+	job, err := repo.CreateStagingWithCapacity(ctx, snapshot, 1, 3, 10)
+	require.NoError(t, err)
+	require.Equal(t, "***", job.Snapshot.RedactedPreview)
+	require.NoError(t, repo.PublishQueued(ctx, job.ID))
+	job, claimed, err := repo.ClaimNextJob(ctx, time.Now().Add(time.Second))
+	require.NoError(t, err)
+	require.True(t, claimed)
+	job.Snapshot.FullPrompt = "private"
+	_, err = db.Exec(`UPDATE settings SET value='{"version":1}' WHERE key='security_redaction_policy'`)
+	require.NoError(t, err)
+	event, err := repo.Complete(ctx, job, integrationResult(EventCritical), true)
+	require.NoError(t, err)
+	require.Empty(t, event.Snapshot.FullPrompt)
+}
+
 func TestPromptAuditDatabasePersistsFullPromptOnEventsOnly(t *testing.T) {
 	db := openPromptAuditIntegrationDB(t)
 	repo := NewPostgreSQLRepository(db)
@@ -165,6 +212,11 @@ func TestPromptAuditDatabasePersistsFullPromptOnEventsOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.NotContains(t, snapshot.RedactedPreview, promptCanary)
 	require.Contains(t, snapshot.FullPrompt, promptCanary)
+	hidden, err := repo.RecordBlocking(ctx, snapshot.Redacted(), 1, integrationResult(EventCritical), true)
+	require.NoError(t, err)
+	require.Empty(t, hidden.Snapshot.FullPrompt)
+	_, err = db.Exec(`INSERT INTO settings(key,value) VALUES('security_redaction_policy','{"version":1,"store_full_prompt":true,"show_full_prompt_to_super_admin":true}')`)
+	require.NoError(t, err)
 	event, err := repo.RecordBlocking(ctx, snapshot.Redacted(), 1, integrationResult(EventCritical), true)
 	require.NoError(t, err)
 	// The event intentionally retains the full prompt for admin review; the

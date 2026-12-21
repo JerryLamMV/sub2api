@@ -336,10 +336,14 @@
             </div>
           </template>
 
-          <template #cell-role="{ value }">
+          <template #cell-role="{ value, row }">
             <span :class="['badge', value === 'admin' ? 'badge-purple' : 'badge-gray']">
-              {{ t('admin.users.roles.' + value) }}
+              {{ row.is_super_admin ? t('admin.promptAudit.security.superAdmin') : t('admin.users.roles.' + value) }}
             </span>
+            <button v-if="auth.isSuperAdmin && value === 'admin' && row.id !== auth.user?.id && row.status === 'active'"
+              type="button" class="btn btn-secondary btn-sm ml-2" @click="toggleSuperAdmin(row)">
+              {{ t(row.is_super_admin ? 'admin.promptAudit.security.revoke' : 'admin.promptAudit.security.grant') }}
+            </button>
           </template>
 
           <template #cell-groups="{ row }">
@@ -788,12 +792,16 @@
     <UserBalanceHistoryModal :show="showBalanceHistoryModal" :user="balanceHistoryUser" @close="closeBalanceHistoryModal" @deposit="handleDepositFromHistory" @withdraw="handleWithdrawFromHistory" />
     <GroupReplaceModal :show="showGroupReplaceModal" :user="groupReplaceUser" :old-group="groupReplaceOldGroup" :all-groups="allGroups" @close="closeGroupReplaceModal" @success="loadUsers" />
     <UserAttributesConfigModal :show="showAttributesModal" @close="handleAttributesModalClose" />
+    <TotpStepUpDialog :controller="stepUp" />
   </AppLayout>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useAuthStore } from '@/stores/auth'
+import { useStepUp, isStepUpCancelled, isStepUpBlocked } from '@/composables/useStepUp'
+import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { useTableSelection } from '@/composables/useTableSelection'
@@ -832,6 +840,20 @@ import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryM
 import GroupReplaceModal from '@/components/admin/user/GroupReplaceModal.vue'
 
 const appStore = useAppStore()
+const auth = useAuthStore()
+const stepUp = useStepUp()
+
+async function toggleSuperAdmin(row: AdminUser) {
+  const action = t(row.is_super_admin ? 'admin.promptAudit.security.revoke' : 'admin.promptAudit.security.grant')
+  if (!window.confirm(t('admin.promptAudit.security.confirmGrant', { action, email: row.email }))) return
+  const enabled = !row.is_super_admin
+  try {
+    await stepUp.run(() => adminAPI.users.setSuperAdmin(row.id, enabled))
+    await loadUsers()
+  } catch (error) {
+    if (!isStepUpCancelled(error)) appStore.showError(t(isStepUpBlocked(error) ? 'stepUp.notEnabled' : 'admin.promptAudit.security.failed'))
+  }
+}
 
 // Generate dynamic attribute columns from enabled definitions
 const attributeColumns = computed<Column[]>(() =>

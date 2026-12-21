@@ -58,6 +58,22 @@ func NewUserHandler(
 	}
 }
 
+func (h *UserHandler) SetSuperAdmin(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	var req struct {
+		Enabled *bool `json:"enabled" binding:"required"`
+	}
+	if err != nil || id <= 0 || c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "Invalid user or grant")
+		return
+	}
+	if err = h.adminService.SetSuperAdmin(c.Request.Context(), getAdminIDFromContext(c), id, *req.Enabled); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"is_super_admin": *req.Enabled})
+}
+
 // CreateUserRequest represents admin create user request
 type CreateUserRequest struct {
 	Email                string   `json:"email" binding:"required,email"`

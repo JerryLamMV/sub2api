@@ -120,6 +120,7 @@ vi.mock("@/api", () => ({
   },
 }));
 
+vi.mock("@/stores/auth", () => ({ useAuthStore: () => ({ isSuperAdmin: false }) }));
 vi.mock("@/stores", () => ({
   useAppStore: () => ({
     showError,

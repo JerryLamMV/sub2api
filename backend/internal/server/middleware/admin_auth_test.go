@@ -44,6 +44,23 @@ func TestAdminAuthJWTValidatesTokenVersion(t *testing.T) {
 
 	router := gin.New()
 	router.Use(gin.HandlerFunc(NewAdminAuthMiddleware(authService, userService, nil, nil)))
+	router.GET("/super", SuperAdminOnly, func(c *gin.Context) { c.Status(http.StatusOK) })
+	t.Run("super admin follows database grants", func(t *testing.T) {
+		token, err := authService.GenerateToken(context.Background(), admin)
+		require.NoError(t, err)
+		for _, granted := range []bool{false, true, false} {
+			admin.IsSuperAdmin = granted
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", "/super", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			router.ServeHTTP(w, req)
+			if granted {
+				require.Equal(t, 200, w.Code)
+			} else {
+				require.Equal(t, 403, w.Code)
+			}
+		}
+	})
 	router.GET("/t", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 	})

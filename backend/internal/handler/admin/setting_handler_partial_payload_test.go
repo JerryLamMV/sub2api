@@ -26,10 +26,10 @@ func TestUpdateSettingsPartialPayloadKeepsUnsentKeys(t *testing.T) {
 		service.SettingKeyTurnstileEnabled: "true",
 	})
 
-	rec := doUpdateSettings(t, h, map[string]any{"risk_control_enabled": true}, nil)
+	rec := doUpdateSettings(t, h, map[string]any{"promo_code_enabled": true}, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 
-	require.Equal(t, "true", repo.values[service.SettingKeyRiskControlEnabled],
+	require.Equal(t, "true", repo.values[service.SettingKeyPromoCodeEnabled],
 		"the field the caller actually sent must be written")
 
 	require.Equal(t, "Example Gateway", repo.values[service.SettingKeySiteName])
@@ -140,7 +140,7 @@ func TestUpdateSettingsPartialPayloadKeepsTencentCaptchaRegion(t *testing.T) {
 		service.SettingKeyTencentCaptchaRegion: service.TencentCaptchaRegionINTL,
 	})
 
-	rec := doUpdateSettings(t, h, map[string]any{"risk_control_enabled": true}, nil)
+	rec := doUpdateSettings(t, h, map[string]any{"promo_code_enabled": true}, nil)
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, service.TencentCaptchaRegionINTL,

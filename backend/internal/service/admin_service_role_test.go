@@ -100,6 +100,17 @@ func (s *roleGuardUserRepoStub) ListWithFilters(_ context.Context, _ pagination.
 	return nil, &pagination.PaginationResult{Total: s.adminTotal}, nil
 }
 
+func TestAdminServiceProtectsSuperAdmin(t *testing.T) {
+	for _, input := range []UpdateUserInput{{Role: RoleUser}, {Password: "replace-me"}, {Email: "another@example.com"}} {
+		base := &userRepoStub{user: &User{ID: 42, Role: RoleAdmin, IsSuperAdmin: true}}
+		repo := &roleGuardUserRepoStub{rpmUserRepoStub: &rpmUserRepoStub{userRepoStub: base}, adminTotal: 2}
+		svc := &adminServiceImpl{userRepo: repo}
+		_, err := svc.UpdateUser(context.Background(), 42, &input)
+		require.Error(t, err)
+		require.Nil(t, repo.lastUpdated)
+	}
+}
+
 func TestAdminService_UpdateUser_DemoteLastAdminRejected(t *testing.T) {
 	base := &userRepoStub{user: &User{ID: 42, Email: "a@example.com", Role: RoleAdmin}}
 	repo := &roleGuardUserRepoStub{rpmUserRepoStub: &rpmUserRepoStub{userRepoStub: base}, adminTotal: 1}

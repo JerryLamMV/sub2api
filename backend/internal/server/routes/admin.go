@@ -139,11 +139,12 @@ func registerPromptAuditRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	promptAudit := admin.Group("/prompt-audit")
 	{
 		promptAudit.GET("/config", h.Admin.PromptAudit.GetConfig)
-		promptAudit.PUT("/config", h.Admin.PromptAudit.UpdateConfig)
-		promptAudit.POST("/endpoints/probe", h.Admin.PromptAudit.ProbeEndpoint)
+		promptAudit.PUT("/config", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.PromptAudit.UpdateConfig)
+		promptAudit.POST("/endpoints/probe", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.PromptAudit.ProbeEndpoint)
 		promptAudit.GET("/runtime", h.Admin.PromptAudit.GetRuntime)
 		promptAudit.GET("/events", h.Admin.PromptAudit.ListEvents)
 		promptAudit.GET("/events/:id", h.Admin.PromptAudit.GetEvent)
+		promptAudit.GET("/events/:id/original", middleware.SuperAdminOnly, h.Admin.Setting.RequireOriginalAccess, h.Admin.Setting.RequireStepUp, h.Admin.PromptAudit.GetOriginal)
 		promptAudit.DELETE("/events/:id", h.Admin.PromptAudit.DeleteEvent)
 		promptAudit.POST("/events/batch-delete", h.Admin.PromptAudit.BatchDelete)
 		promptAudit.POST("/events/delete-preview", h.Admin.PromptAudit.DeletePreview)
@@ -173,14 +174,15 @@ func registerContentModerationRoutes(admin *gin.RouterGroup, h *handler.Handlers
 	risk := admin.Group("/risk-control")
 	{
 		risk.GET("/config", h.Admin.ContentModeration.GetConfig)
-		risk.PUT("/config", h.Admin.ContentModeration.UpdateConfig)
+		risk.PUT("/observation", h.Admin.ContentModeration.UpdateObservation)
+		risk.PUT("/config", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.ContentModeration.UpdateConfig)
 		risk.GET("/accounts/search", h.Admin.ContentModeration.SearchAccounts)
-		risk.POST("/api-keys/test", h.Admin.ContentModeration.TestAPIKeys)
+		risk.POST("/api-keys/test", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.ContentModeration.TestAPIKeys)
 		risk.GET("/status", h.Admin.ContentModeration.GetStatus)
 		risk.GET("/logs", h.Admin.ContentModeration.ListLogs)
 		risk.POST("/users/:user_id/unban", h.Admin.ContentModeration.UnbanUser)
-		risk.DELETE("/hashes", h.Admin.ContentModeration.DeleteFlaggedHash)
-		risk.DELETE("/hashes/all", h.Admin.ContentModeration.ClearFlaggedHashes)
+		risk.DELETE("/hashes", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.ContentModeration.DeleteFlaggedHash)
+		risk.DELETE("/hashes/all", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.ContentModeration.ClearFlaggedHashes)
 	}
 }
 
@@ -308,6 +310,7 @@ func registerUserManagementRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 		users.POST("/:id/auth-identities", h.Admin.User.BindAuthIdentity)
 		users.POST("", h.Admin.User.Create)
 		users.PUT("/:id", h.Admin.User.Update)
+		users.PUT("/:id/super-admin", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.User.SetSuperAdmin)
 		users.DELETE("/:id", h.Admin.User.Delete)
 		users.POST("/:id/balance", h.Admin.User.UpdateBalance)
 		users.GET("/:id/api-keys", h.Admin.User.GetUserAPIKeys)
@@ -575,6 +578,8 @@ func registerSettingsRoutes(admin *gin.RouterGroup, h *handler.Handlers, stepUpA
 	adminSettings := admin.Group("/settings")
 	registerScopedAdminKeyRoutes(adminSettings, h, stepUpAuth)
 	{
+		adminSettings.GET("/security-redaction", middleware.SuperAdminOnly, h.Admin.Setting.GetSecurityRedaction)
+		adminSettings.PUT("/security-redaction", middleware.SuperAdminOnly, h.Admin.Setting.RequireStepUp, h.Admin.Setting.UpdateSecurityRedaction)
 		adminSettings.GET("", h.Admin.Setting.GetSettings)
 		adminSettings.PUT("", h.Admin.Setting.UpdateSettings)
 		adminSettings.POST("/test-smtp", h.Admin.Setting.TestSMTPConnection)

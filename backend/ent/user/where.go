@@ -85,6 +85,11 @@ func Role(v string) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldRole, v))
 }
 
+// IsSuperAdmin applies equality check predicate on the "is_super_admin" field. It's identical to IsSuperAdminEQ.
+func IsSuperAdmin(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldIsSuperAdmin, v))
+}
+
 // Balance applies equality check predicate on the "balance" field. It's identical to BalanceEQ.
 func Balance(v float64) predicate.User {
 	return predicate.User(sql.FieldEQ(FieldBalance, v))
@@ -503,6 +508,16 @@ func RoleEqualFold(v string) predicate.User {
 // RoleContainsFold applies the ContainsFold predicate on the "role" field.
 func RoleContainsFold(v string) predicate.User {
 	return predicate.User(sql.FieldContainsFold(FieldRole, v))
+}
+
+// IsSuperAdminEQ applies the EQ predicate on the "is_super_admin" field.
+func IsSuperAdminEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldEQ(FieldIsSuperAdmin, v))
+}
+
+// IsSuperAdminNEQ applies the NEQ predicate on the "is_super_admin" field.
+func IsSuperAdminNEQ(v bool) predicate.User {
+	return predicate.User(sql.FieldNEQ(FieldIsSuperAdmin, v))
 }
 
 // BalanceEQ applies the EQ predicate on the "balance" field.

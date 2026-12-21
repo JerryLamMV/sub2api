@@ -186,6 +186,8 @@ func (s *stubAdminService) CreateUser(ctx context.Context, input *service.Create
 	return &user, nil
 }
 
+func (s *stubAdminService) SetSuperAdmin(context.Context, int64, int64, bool) error { return nil }
+
 func (s *stubAdminService) UpdateUser(ctx context.Context, id int64, input *service.UpdateUserInput) (*service.User, error) {
 	user := service.User{ID: id, Email: "updated@example.com", Status: service.StatusActive}
 	return &user, nil

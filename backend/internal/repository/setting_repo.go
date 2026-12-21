@@ -10,6 +10,17 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
+// Patch only this field, never write back a stale copy of the blocking policy.
+func (r *settingRepository) SetObservationRecording(ctx context.Context, enabled bool) (bool, error) {
+	res, err := r.client.ExecContext(ctx, `UPDATE settings SET value=jsonb_set(value::jsonb,'{record_non_hits}',to_jsonb($1::boolean))::text,updated_at=NOW()
+ WHERE key=$2 AND value::jsonb->>'mode'='observe'`, enabled, service.SettingKeyContentModerationConfig)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // SetContentModerationConfig holds live group rows until the setting is written.
 // Deletion takes FOR UPDATE on the group before cleaning this setting, so both
 // operations follow the same lock order: groups, then settings.

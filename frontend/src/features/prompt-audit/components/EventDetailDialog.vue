@@ -9,10 +9,13 @@
       </div>
 
       <!-- Fixed panel height so switching tabs does not resize the dialog -->
+      <button v-if="canReadOriginal && !event.snapshot.full_prompt" type="button" class="btn btn-secondary btn-sm mt-3 self-start" @click="$emit('original')">
+        {{ t('admin.promptAudit.security.readOriginal') }}
+      </button>
       <div class="mt-5 h-[min(62vh,36rem)] overflow-y-auto" data-test="event-detail-tab-panel">
         <div v-show="activeTab === 'summary'" class="grid gap-5 lg:grid-cols-2" role="tabpanel">
           <div>
-            <h4 class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.promptAudit.events.promptFull') }}</h4>
+            <h4 class="text-sm font-medium text-gray-900 dark:text-white">{{ t(event.snapshot.full_prompt ? 'admin.promptAudit.events.promptFull' : 'admin.promptAudit.events.preview') }}</h4>
             <pre class="mt-2 max-h-[min(46vh,26rem)] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-4 text-sm text-gray-700 dark:bg-dark-900 dark:text-dark-200" data-test="summary-prompt-full">{{ displayPrompt(event) }}</pre>
           </div>
           <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -29,8 +32,8 @@
         <div v-show="activeTab === 'risks'" class="space-y-5" role="tabpanel">
           <div class="grid gap-4 lg:grid-cols-2">
             <section data-test="risk-prompt-preview">
-              <h4 class="text-sm font-medium text-gray-900 dark:text-white">{{ t('admin.promptAudit.events.promptFull') }}</h4>
-              <p class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.promptAudit.events.promptFullHint') }}</p>
+              <h4 class="text-sm font-medium text-gray-900 dark:text-white">{{ t(event.snapshot.full_prompt ? 'admin.promptAudit.events.promptFull' : 'admin.promptAudit.events.preview') }}</h4>
+              <p v-if="event.snapshot.full_prompt" class="mt-1 text-xs text-gray-500 dark:text-dark-400">{{ t('admin.promptAudit.events.promptFullHint') }}</p>
               <pre class="mt-2 h-[min(46vh,26rem)] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-gray-50 p-4 text-sm text-gray-700 dark:bg-dark-900 dark:text-dark-200" data-test="risk-prompt-full">{{ displayPrompt(event) }}</pre>
             </section>
             <section data-test="risk-guard-return">
@@ -82,8 +85,8 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import type { PromptAuditEvent, PromptIssueSummary } from '../types'
 import { SCANNER_CATALOG } from '../viewModel'
 
-const props = defineProps<{ show: boolean; event: PromptAuditEvent | null; loading: boolean }>()
-defineEmits<{ (event: 'close'): void }>()
+const props = defineProps<{ show: boolean; event: PromptAuditEvent | null; loading: boolean; canReadOriginal?: boolean }>()
+defineEmits<{ close: []; original: [] }>()
 const { t } = useI18n()
 const tabs = ['summary', 'risks', 'technical'] as const
 const activeTab = ref<(typeof tabs)[number]>('summary')

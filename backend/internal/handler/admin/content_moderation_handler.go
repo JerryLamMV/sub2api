@@ -85,6 +85,21 @@ func (h *ContentModerationHandler) GetConfig(c *gin.Context) {
 	response.Success(c, cfg)
 }
 
+func (h *ContentModerationHandler) UpdateObservation(c *gin.Context) {
+	var req struct {
+		Record *bool `json:"record_non_hits" binding:"required"`
+	}
+	if c.ShouldBindJSON(&req) != nil {
+		response.BadRequest(c, "record_non_hits required")
+		return
+	}
+	if err := h.service.SetObservationRecording(c.Request.Context(), *req.Record); err != nil {
+		response.ErrorFrom(c, err)
+		return
+	}
+	response.Success(c, gin.H{"record_non_hits": *req.Record})
+}
+
 func (h *ContentModerationHandler) UpdateConfig(c *gin.Context) {
 	var req contentModerationConfigRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

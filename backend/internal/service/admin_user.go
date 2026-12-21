@@ -10,9 +10,11 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
 	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/ent/authidentity"
 	"github.com/Wei-Shaw/sub2api/ent/authidentitychannel"
+	dbuser "github.com/Wei-Shaw/sub2api/ent/user"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
@@ -209,6 +211,38 @@ func (s *adminServiceImpl) assignDefaultSubscriptions(ctx context.Context, userI
 	}
 }
 
+// Lock both accounts in a stable order so concurrent cross-revocations cannot remove the last grant.
+func (s *adminServiceImpl) SetSuperAdmin(ctx context.Context, actorID, targetID int64, enabled bool) error {
+	if actorID == targetID {
+		return infraerrors.BadRequest("SUPER_ADMIN_SELF", "Cannot change your own super administrator access")
+	}
+	tx, err := s.entClient.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	query := tx.User.Query().Where(dbuser.IDIn(actorID, targetID), dbuser.RoleEQ(RoleAdmin), dbuser.StatusEQ(StatusActive), dbuser.DeletedAtIsNil()).Order(dbuser.ByID())
+	if s.entClient.Driver().Dialect() == dialect.Postgres {
+		query.ForUpdate()
+	}
+	admins, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	if len(admins) != 2 {
+		return infraerrors.BadRequest("ACTIVE_ADMIN_REQUIRED", "Both users must be active administrators")
+	}
+	for _, u := range admins {
+		if u.ID == actorID && !u.IsSuperAdmin {
+			return infraerrors.Forbidden("SUPER_ADMIN_REQUIRED", "Super administrator required")
+		}
+	}
+	if err := tx.User.UpdateOneID(targetID).SetIsSuperAdmin(enabled).Exec(ctx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *UpdateUserInput) (*User, error) {
 	// 校验用户专属分组倍率：必须 > 0（nil 合法，表示清除专属倍率）
 	if input.GroupRates != nil {
@@ -224,6 +258,9 @@ func (s *adminServiceImpl) UpdateUser(ctx context.Context, id int64, input *Upda
 		return nil, err
 	}
 
+	if user.IsSuperAdmin && (input.Role == RoleUser || input.Password != "" || (input.Email != "" && input.Email != user.Email)) {
+		return nil, infraerrors.Forbidden("SUPER_ADMIN_PROTECTED", "Revoke super administrator access before changing credentials or role")
+	}
 	// Protect admin users: cannot disable admin accounts
 	if user.Role == "admin" && input.Status == "disabled" {
 		return nil, infraerrors.BadRequest("ADMIN_DISABLE_FORBIDDEN", "cannot disable admin user; change the role to user first")
@@ -966,6 +1003,17 @@ func (s *adminServiceImpl) BindUserAuthIdentity(ctx context.Context, userID int6
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	query := tx.User.Query().Where(dbuser.IDEQ(userID))
+	if s.entClient.Driver().Dialect() == dialect.Postgres {
+		query.ForUpdate()
+	}
+	target, err := query.Only(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if target.IsSuperAdmin {
+		return nil, infraerrors.Forbidden("SUPER_ADMIN_PROTECTED", "Super administrator identities must be linked in the user profile")
+	}
 	identityRecords, err := tx.AuthIdentity.Query().
 		Where(
 			authidentity.ProviderTypeEQ(providerType),

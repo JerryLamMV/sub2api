@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   showSuccess: vi.fn(), showError: vi.fn(),
 }))
 
+const auth = vi.hoisted(() => ({ isSuperAdmin: true }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('../api', () => ({ default: mocks }))
 vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: mocks.showSuccess, showError: mocks.showError }) }))
 vi.mock('vue-i18n', async () => {
@@ -60,6 +62,7 @@ function mountView() {
 
 describe('PromptAuditView', () => {
   beforeEach(() => {
+    auth.isSuperAdmin = true
     Object.values(mocks).forEach((mock) => mock.mockReset())
     mocks.getConfig.mockResolvedValue(baseConfig())
     mocks.getRuntime.mockResolvedValue(runtime())
@@ -71,6 +74,15 @@ describe('PromptAuditView', () => {
     mocks.deleteEventsByFilter.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
     mocks.deleteEvent.mockResolvedValue({ deleted_events: 1, deleted_jobs: 1 })
     mocks.batchDeleteEvents.mockResolvedValue({ deleted_events: 2, deleted_jobs: 2 })
+  })
+
+  it('keeps audit status visible without exposing policy controls to ordinary admins', async () => {
+    auth.isSuperAdmin = false
+    const wrapper = mountView()
+    await flushPromises()
+    expect(wrapper.find('[data-test="runtime"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="endpoint"]').exists()).toBe(false)
+    expect(wrapper.find('button[data-test="save-config"]').exists()).toBe(false)
   })
 
   it('starts config, runtime, groups, and events loads independently', async () => {

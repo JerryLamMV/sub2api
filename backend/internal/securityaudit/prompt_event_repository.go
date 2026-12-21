@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
+
 	"github.com/lib/pq"
 )
 
@@ -78,6 +80,7 @@ func (r *PostgreSQLRepository) ListEvents(ctx context.Context, filter EventFilte
 	queryArgs := append([]any(nil), args...)
 	limitIndex := len(queryArgs) + 1
 	queryArgs = append(queryArgs, pageSize, (page-1)*pageSize)
+	policy := promptRedaction(ctx, r.db)
 	rows, err := r.db.QueryContext(ctx, `SELECT `+eventColumns("e")+` FROM prompt_audit_events e`+where+
 		fmt.Sprintf(` ORDER BY e.created_at DESC, e.id DESC LIMIT $%d OFFSET $%d`, limitIndex, limitIndex+1), queryArgs...)
 	if err != nil {
@@ -90,6 +93,7 @@ func (r *PostgreSQLRepository) ListEvents(ctx context.Context, filter EventFilte
 		if err != nil {
 			return nil, err
 		}
+		maskEvent(event, policy)
 		items = append(items, event)
 	}
 	if err := rows.Err(); err != nil {
@@ -107,7 +111,24 @@ func (r *PostgreSQLRepository) GetEvent(ctx context.Context, id int64) (*Event, 
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrEventNotFound
 	}
+	if err == nil {
+		policy := promptRedaction(ctx, r.db)
+		if !policy.ShowFullPrompt {
+			event.Snapshot.FullPrompt = ""
+		}
+		maskEvent(event, policy)
+	}
 	return event, err
+}
+
+func maskEvent(event *Event, p service.SecurityRedaction) {
+	event.Snapshot.RedactedPreview = p.Mask(event.Snapshot.RedactedPreview)
+	for k, v := range event.ScannerEvidence {
+		event.ScannerEvidence[k] = p.Mask(v)
+	}
+	for i := range event.IssueSummaries {
+		event.IssueSummaries[i].Evidence = p.Mask(event.IssueSummaries[i].Evidence)
+	}
 }
 
 func (r *PostgreSQLRepository) DeleteEvent(ctx context.Context, id int64) (*DeleteResult, error) {

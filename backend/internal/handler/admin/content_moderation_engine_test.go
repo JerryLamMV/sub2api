@@ -25,6 +25,21 @@ func (r *moderationEngineSettings) Set(_ context.Context, _ string, value string
 	return nil
 }
 
+func (r *moderationEngineSettings) SetObservationRecording(_ context.Context, enabled bool) (bool, error) {
+	return enabled, nil
+}
+
+func TestContentModerationObservationCannotReplacePolicy(t *testing.T) {
+	settings := &moderationEngineSettings{value: `{"mode":"observe"}`}
+	h := NewContentModerationHandler(service.NewContentModerationService(settings, nil, nil, nil, nil, nil, nil, nil))
+	r := gin.New()
+	r.PUT("/observation", h.UpdateObservation)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("PUT", "/observation", strings.NewReader(`{"mode":"off","record_non_hits":true}`)))
+	require.Equal(t, 200, w.Code)
+	require.Equal(t, `{"mode":"observe"}`, settings.value)
+}
+
 func TestContentModerationEngineHandlerRoundTrip(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	settings := &moderationEngineSettings{value: `{"api_keys":["legacy-secret"],"model":"omni-moderation-latest"}`}

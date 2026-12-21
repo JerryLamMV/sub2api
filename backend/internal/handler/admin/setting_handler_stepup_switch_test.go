@@ -28,6 +28,28 @@ func newStepUpSwitchTestHandler(t *testing.T, stored map[string]string) (*Settin
 	return NewSettingHandler(svc, nil, nil, nil, nil, nil, nil), repo
 }
 
+func TestSecurityRedactionSettingsRoundTrip(t *testing.T) {
+	h, _ := newStepUpSwitchTestHandler(t, map[string]string{})
+	r := gin.New()
+	r.PUT("/policy", h.UpdateSecurityRedaction)
+	r.GET("/policy", h.GetSecurityRedaction)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("PUT", "/policy", bytes.NewBufferString(`{"version":1,"extra_keys":["Customer_Key"],"store_full_prompt":true}`)))
+	require.Equal(t, 200, rec.Code)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest("GET", "/policy", nil))
+	require.Equal(t, 200, rec.Code)
+	require.Contains(t, rec.Body.String(), "customer_key")
+	require.Contains(t, rec.Body.String(), `"store_full_prompt":true`)
+	require.Contains(t, rec.Body.String(), `"show_full_prompt_to_super_admin":false`)
+}
+
+func TestSuperAdminRequiredToDisableRiskControl(t *testing.T) {
+	h, _ := newStepUpSwitchTestHandler(t, map[string]string{service.SettingKeyRiskControlEnabled: "true"})
+	rec := doUpdateSettings(t, h, map[string]any{"risk_control_enabled": false}, nil)
+	require.Equal(t, 403, rec.Code)
+}
+
 func doUpdateSettings(t *testing.T, h *SettingHandler, body map[string]any, prepare func(c *gin.Context)) *httptest.ResponseRecorder {
 	t.Helper()
 	rawBody, err := json.Marshal(body)
