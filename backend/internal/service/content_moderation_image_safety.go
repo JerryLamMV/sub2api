@@ -150,8 +150,8 @@ func (s *ContentModerationService) RecordImageSafetyEvent(ctx context.Context, i
 		Flagged:         true,
 		HighestCategory: ContentModerationActionImageSafety,
 		HighestScore:    1.0,
-		InputExcerpt:    trimRunes(redactContentModerationSecrets(runtimeSnapshot.config.redaction.Mask(strings.TrimSpace(in.Prompt))), maxModerationExcerptRunes),
-		Error:           trimRunes(redactContentModerationSecrets(runtimeSnapshot.config.redaction.Mask(formatImageSafetyUpstreamDetail(in))), maxModerationExcerptRunes*4),
+		InputExcerpt:    trimRunes(redactContentModerationSecrets(runtimeSnapshot.config.redaction.Mask(strings.TrimSpace(in.Prompt))), maxFlaggedModerationExcerptRunes),
+		Error:           trimRunes(redactContentModerationSecrets(runtimeSnapshot.config.redaction.Mask(formatImageSafetyUpstreamDetail(in))), maxFlaggedModerationExcerptRunes),
 		CreatedAt:       time.Now(),
 	}
 	if err := s.repo.CreateLog(ctx, log); err != nil {
