@@ -3,7 +3,7 @@ export default {
     title: '提示词审计',
     description: '通过 OpenAI 兼容 Qwen3Guard 节点异步复核或同步阻止用户输入。',
     security: {
-      superAdmin: '超级管理员',
+      superAdmin: '超管',
       grant: '授予超级管理员',
       revoke: '撤销超级管理员',
       confirmGrant: '确认对 {email} 执行「{action}」？',
