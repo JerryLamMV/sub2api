@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * 「提示词中心」：复刻目标站点 /studio/prompts 的实际提示词库页面。
- * 数据来自前端静态快照 /studio-prompts.json（1591 条，导出自目标站公开提示词库，
+ * 数据来自前端静态快照 /studio-prompts.json（1591 条最新拉取快照，导出自目标站公开提示词库，
  * 底层数据为 CC0-1.0 的 tigerowo/awesome-gpt-image-2-prompts）。
  * 同时保留「我的模板」入口，继续使用现有 /api/v1/image-studio/templates 接口。
  */
