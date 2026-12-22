@@ -67,7 +67,7 @@ export default {
       },
     },
     specs: {
-      aspectRatio: '比例',
+      aspectRatio: '宽高比',
       size: '尺寸',
       align16: '16 倍数对齐',
       swapAspect: '交换宽高',
@@ -361,6 +361,7 @@ export default {
       promptPasted: '已读取剪贴板文本',
       fromAssets: '从素材库选择',
       fromPromptLibrary: '从提示词库选择',
+      uploadShort: '上传',
       uploadReference: '上传参考图',
       referenceAdded: '已加入参考图',
       referencesAdded: '已成功上传并读取 {count} 张参考图',
@@ -434,6 +435,7 @@ export default {
       done: '完成',
     },
     shell: {
+      brand: '无限画布',
       homeAria: '无限画布首页',
       navMyCanvas: '我的画布',
       navMyAssets: '我的素材',

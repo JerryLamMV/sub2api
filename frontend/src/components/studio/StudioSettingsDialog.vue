@@ -180,7 +180,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                 </div>
               </div>
               <div
-                class="flex items-center gap-3 border-b border-stone-200/60 pb-4 dark:border-stone-800/60"
+                class="flex items-center gap-3"
               >
                 <div class="flex w-16 shrink-0 items-center gap-2 text-sm font-medium sm:w-24">
                   <StudioIcon name="image" :size="14" class="text-stone-500" />
@@ -198,15 +198,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
                     {{ model }}
                   </option>
                 </select>
-              </div>
-              <div class="flex items-center gap-3 pt-0">
-                <div class="flex w-16 shrink-0 items-center gap-2 text-sm font-medium sm:w-24">
-                  <StudioIcon name="video" :size="14" class="text-stone-500" />
-                  {{ t('imageStudio.settings.video') }}
-                </div>
-                <div class="h-10 flex-1 rounded-xl border border-stone-200 bg-stone-50/60 px-3 text-sm leading-10 text-stone-400 dark:border-stone-800 dark:bg-stone-900/50 dark:text-stone-500">
-                  {{ t('imageStudio.settings.videoUnavailable') }}
-                </div>
               </div>
             </div>
 

@@ -117,7 +117,7 @@ const layout = ref<'side' | 'bottom'>(readLayout())
 function readLayout(): 'side' | 'bottom' {
   const stored =
     localStorage.getItem(STUDIO_WORKBENCH_LAYOUT_KEY) ?? localStorage.getItem('imagestudio.panel_mode')
-  return stored === 'side' ? 'side' : 'bottom'
+  return stored === 'bottom' ? 'bottom' : 'side'
 }
 function setLayout(value: 'side' | 'bottom'): void {
   layout.value = value
@@ -1145,29 +1145,34 @@ onBeforeUnmount(() => {
 
       <!-- 工作台 -->
       <template v-else>
-        <main class="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:overflow-hidden">
+        <main
+          class="bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100"
+          :class="
+            layout === 'side'
+              ? 'grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 lg:grid-cols-[420px_minmax(0,1fr)] lg:overflow-hidden'
+              : 'relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 lg:overflow-hidden'
+          "
+        >
           <!-- 侧边工作台布局 -->
-          <div v-if="layout === 'side'" class="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
-            <div class="flex min-h-0 flex-1 flex-col lg:w-[390px] lg:flex-none">
-              <StudioComposer
-                v-model:draft="draft"
-                v-model:selected-key-id="selectedKeyId"
-                v-model:show-all="showAllModels"
-                layout="side"
-                :keys="keys"
-                :models="models"
-                :loading-models="loadingModels"
-                :submitting="submitting"
-                :pending-count="pendingJobs.length"
-                @generate="handleGenerate"
-                @update:layout="setLayout"
-                @open-prompt-editor="promptEditorOpen = true"
-                @open-prompt-library="openPromptPicker"
-                @open-assets="openAssetPicker"
-                @pick-gallery="openAssetPicker"
-                @ai-polish="handleAiPolish"
-              />
-            </div>
+          <template v-if="layout === 'side'">
+            <StudioComposer
+              v-model:draft="draft"
+              v-model:selected-key-id="selectedKeyId"
+              v-model:show-all="showAllModels"
+              layout="side"
+              :keys="keys"
+              :models="models"
+              :loading-models="loadingModels"
+              :submitting="submitting"
+              :pending-count="pendingJobs.length"
+              @generate="handleGenerate"
+              @update:layout="setLayout"
+              @open-prompt-editor="promptEditorOpen = true"
+              @open-prompt-library="openPromptPicker"
+              @open-assets="openAssetPicker"
+              @pick-gallery="openAssetPicker"
+              @ai-polish="handleAiPolish"
+            />
             <StudioResultsPanel
               v-model:view-mode="viewMode"
               v-model:active-category-id="activeCategoryId"
@@ -1200,7 +1205,7 @@ onBeforeUnmount(() => {
               @retry-job="handleRetryJob"
               @delete-job="handleDeleteJob"
             />
-          </div>
+          </template>
 
           <!-- 底部浮动布局 -->
           <template v-else>

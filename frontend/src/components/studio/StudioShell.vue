@@ -6,7 +6,6 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import StudioIcon from './StudioIcon.vue'
 import StudioSettingsDialog from './StudioSettingsDialog.vue'
@@ -14,7 +13,6 @@ import StudioSettingsDialog from './StudioSettingsDialog.vue'
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-const appStore = useAppStore()
 const authStore = useAuthStore()
 
 const COLLAPSED_KEY = 'infinite-canvas:sidebar-collapsed'
@@ -24,8 +22,7 @@ const settingsOpen = ref(false)
 const accountOpen = ref(false)
 const isDark = ref(document.documentElement.classList.contains('dark'))
 
-const brandName = computed(() => appStore.siteName || 'Sub2API')
-const brandLogo = computed(() => appStore.siteLogo || '')
+const brandName = computed(() => t('imageStudio.shell.brand'))
 const userName = computed(() => authStore.user?.username || authStore.user?.email || '')
 const userInitial = computed(() => {
   const name = userName.value.trim()
@@ -143,18 +140,11 @@ onBeforeUnmount(() => {
             :title="brandName"
             class="inline-flex items-center gap-2 overflow-hidden text-stone-900 dark:text-stone-100"
           >
-            <img
-              v-if="brandLogo"
-              :src="brandLogo"
-              alt=""
-              class="size-6 shrink-0 rounded object-contain"
-            />
             <span
-              v-else
-              class="flex size-6 shrink-0 items-center justify-center rounded-md bg-stone-900 text-stone-50 dark:bg-stone-100 dark:text-stone-900"
-            >
-              <StudioIcon name="image-plus" :size="15" />
-            </span>
+              class="size-6 shrink-0 bg-current"
+              aria-hidden="true"
+              style="mask: url('/logo.svg') center center / contain no-repeat; -webkit-mask: url('/logo.svg') center center / contain no-repeat;"
+            ></span>
             <span
               class="whitespace-nowrap text-lg font-semibold leading-none tracking-tight transition-opacity duration-150"
               :class="collapsed ? 'md:w-0 md:overflow-hidden md:opacity-0' : ''"
@@ -219,20 +209,6 @@ onBeforeUnmount(() => {
         </nav>
 
         <div class="flex shrink-0 items-center gap-1 pr-3 md:mt-auto md:block md:pr-0 md:pt-6">
-          <RouterLink
-            :to="'/studio/inbox'"
-            class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center text-stone-500 transition-colors hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100 md:flex md:size-auto md:min-h-10 md:w-full md:justify-start md:gap-3 md:rounded-md md:px-3 md:text-sm md:hover:bg-stone-100 dark:md:hover:bg-stone-800"
-            :aria-label="t('imageStudio.shell.navInbox')"
-            :title="collapsed ? t('imageStudio.shell.navInbox') : t('imageStudio.shell.navInbox')"
-          >
-            <StudioIcon name="mail" :size="16" class="shrink-0" />
-            <span
-              class="hidden whitespace-nowrap transition-opacity duration-150 md:inline"
-              :class="collapsed ? 'md:w-0 md:overflow-hidden md:opacity-0' : ''"
-            >
-              {{ t('imageStudio.shell.navInbox') }}
-            </span>
-          </RouterLink>
           <button
             type="button"
             class="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center text-stone-500 transition-colors hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-100 md:flex md:size-auto md:min-h-10 md:w-full md:justify-start md:gap-3 md:rounded-md md:px-3 md:text-sm md:hover:bg-stone-100 dark:md:hover:bg-stone-800"

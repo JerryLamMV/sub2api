@@ -156,7 +156,7 @@ function mountPage() {
 }
 
 function promptInput(wrapper: ReturnType<typeof mount>) {
-  return wrapper.find('[data-testid="studio-prompt-input"]')
+  return wrapper.find('[data-testid="studio-prompt-input-side"]')
 }
 
 beforeEach(() => {
@@ -234,7 +234,7 @@ describe('ImageStudioView workbench generation', () => {
     await flushPromises()
 
     await promptInput(wrapper).setValue('a cat')
-    await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+    await wrapper.get('[data-testid="studio-generate-side"]').trigger('click')
     await flushPromises()
 
     expect(mocks.createStudioJob).toHaveBeenCalledTimes(1)
@@ -264,7 +264,7 @@ describe('ImageStudioView workbench generation', () => {
     const wrapper = mountPage()
     await flushPromises()
     await promptInput(wrapper).setValue('a cat')
-    await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+    await wrapper.get('[data-testid="studio-generate-side"]').trigger('click')
     await flushPromises()
     expect(appStore.showError).toHaveBeenCalledWith('Image generation is not enabled for this group')
   })
@@ -272,18 +272,18 @@ describe('ImageStudioView workbench generation', () => {
   it('switches between bottom composer and side workbench layouts', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.find('[data-testid="studio-composer"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="studio-side-panel"]').exists()).toBe(false)
-
-    await wrapper.get('[data-testid="studio-switch-side"]').trigger('click')
-    await flushPromises()
     expect(wrapper.find('[data-testid="studio-side-panel"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="studio-composer"]').exists()).toBe(false)
-    expect(localStorage.getItem('infinite-canvas:image-workbench-layout')).toBe('side')
 
     await wrapper.get('[data-testid="studio-layout-bottom"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="studio-composer"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="studio-side-panel"]').exists()).toBe(false)
+    expect(localStorage.getItem('infinite-canvas:image-workbench-layout')).toBe('bottom')
+
+    await wrapper.get('[data-testid="studio-switch-side"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="studio-side-panel"]').exists()).toBe(true)
   })
 
   it('renders failed jobs from history with a retry action', async () => {
@@ -344,7 +344,7 @@ describe('ImageStudioView results, categories and templates', () => {
     await flushPromises()
 
     await promptInput(wrapper).setValue('make it brighter')
-    await wrapper.get('[data-testid="studio-generate"]').trigger('click')
+    await wrapper.get('[data-testid="studio-generate-side"]').trigger('click')
     await flushPromises()
     expect(mocks.createStudioJob).toHaveBeenCalledTimes(1)
     const payload = mocks.createStudioJob.mock.calls[0]?.[0]

@@ -361,6 +361,7 @@ export default {
       promptPasted: 'Prompt pasted from clipboard',
       fromAssets: 'Pick from assets',
       fromPromptLibrary: 'Pick from prompt library',
+      uploadShort: 'Upload',
       uploadReference: 'Upload reference',
       referenceAdded: 'Reference image added',
       referencesAdded: '{count} reference image(s) uploaded',
@@ -434,6 +435,7 @@ export default {
       done: 'Done',
     },
     shell: {
+      brand: 'Infinite Canvas',
       homeAria: 'Infinite canvas home',
       navMyCanvas: 'My canvas',
       navMyAssets: 'My assets',

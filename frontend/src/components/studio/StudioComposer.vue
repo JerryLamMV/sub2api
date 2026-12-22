@@ -76,7 +76,6 @@ const keyOptions = computed(() =>
   })
 )
 
-const usableKeyCount = computed(() => keyOptions.value.filter((item) => !item.disabled).length)
 
 const isGptImage = computed(() => isGptImageModel(draft.value.model || ''))
 const canGenerate = computed(() => Boolean(draft.value.prompt.trim() && draft.value.model.trim()))
@@ -120,8 +119,39 @@ const sizeChoices = computed<SizeChoice[]>(() => {
   return list
 })
 
-// 侧边面板使用更接近目标站点的宽高比网格（不重复展示 auto 单项）
-const aspectChoices = computed(() => sizeChoices.value.filter((choice) => choice.value !== 'auto'))
+interface AspectCardChoice {
+  value: string
+  label: string
+  boxW: number
+  boxH: number
+}
+
+function buildAspectCard(aspect: ImageAspectRatio, tier: ImageBillingTier, shortLabel: boolean): AspectCardChoice {
+  const label = shortLabel || tier === 'auto' ? aspect : `${aspect}(${tier.toLowerCase()})`
+  const [w, h] = aspect.split(':').map(Number)
+  const scale = 24 / Math.max(w, h)
+  return {
+    value: `${aspect}|${tier}`,
+    label,
+    boxW: Math.round(w * scale * 10) / 10,
+    boxH: Math.round(h * scale * 10) / 10
+  }
+}
+
+const aspectChoices = computed<AspectCardChoice[]>(() => {
+  const cards: AspectCardChoice[] = []
+  for (const aspect of SIZE_ASPECTS) {
+    const firstTier = (['1K', '2K', '4K'] as const).find((t) => GPT_IMAGE_SIZE_TABLE[aspect][t]) ?? '2K'
+    cards.push(buildAspectCard(aspect, firstTier, true))
+  }
+  for (const tier of ['2K', '4K'] as const) {
+    for (const aspect of SIZE_ASPECTS) {
+      if (GPT_IMAGE_SIZE_TABLE[aspect][tier]) cards.push(buildAspectCard(aspect, tier, false))
+    }
+  }
+  cards.push({ value: 'auto', label: 'auto', boxW: 0, boxH: 0 })
+  return cards
+})
 
 function applySizeValue(value: string): void {
   if (value === 'auto') {
@@ -138,8 +168,18 @@ const resolvedSize = computed(() => {
   return GPT_IMAGE_SIZE_TABLE[draft.value.aspectRatio]?.[draft.value.tier] ?? ''
 })
 
-const sizeWidth = computed(() => (resolvedSize.value ? resolvedSize.value.split('x')[0] : ''))
-const sizeHeight = computed(() => (resolvedSize.value ? resolvedSize.value.split('x')[1] : ''))
+const AUTO_PREVIEW_SIZE: Record<string, string> = {
+  '1:1': '1024x1024',
+  '16:9': '1920x1080',
+  '9:16': '1080x1920'
+}
+const displaySize = computed(() => {
+  if (resolvedSize.value) return resolvedSize.value
+  if (draft.value.tier === 'auto') return AUTO_PREVIEW_SIZE[draft.value.aspectRatio] || ''
+  return ''
+})
+const sizeWidth = computed(() => (displaySize.value ? displaySize.value.split('x')[0] : ''))
+const sizeHeight = computed(() => (displaySize.value ? displaySize.value.split('x')[1] : ''))
 
 function swapAspect(): void {
   if (draft.value.aspectRatio === '16:9') draft.value = { ...draft.value, aspectRatio: '9:16' }
@@ -310,10 +350,6 @@ function removeReference(index: number): void {
 }
 
 function setApiMode(mode: 'images' | 'responses' | 'chat'): void {
-  if (mode !== 'images') {
-    appStore.showInfo(t('imageStudio.composer.interfaceModeUnavailable'))
-    return
-  }
   apiMode.value = mode
 }
 
@@ -330,12 +366,6 @@ function triggerGenerate(): void {
 function generateLabel(): string {
   if (props.submitting) return t('imageStudio.actions.submitting')
   return t('imageStudio.actions.generate')
-}
-
-function sideGenerateLabel(): string {
-  if (props.submitting) return t('imageStudio.actions.submitting')
-  if (props.pendingCount > 0) return t('imageStudio.actions.continueSubmit', { count: props.pendingCount })
-  return t('imageStudio.actions.generateSide')
 }
 
 function keySelectVisible(): boolean {
@@ -433,16 +463,6 @@ function keySelectVisible(): boolean {
             >
               <StudioIcon name="panel-left" :size="16" />
             </button>
-            <button
-              v-if="layout === 'bottom'"
-              type="button"
-              class="st-btn st-btn-primary st-btn-lg font-medium lg:hidden"
-              :disabled="!canGenerate || submitting"
-              @click="triggerGenerate"
-            >
-              <StudioIcon name="sparkles" :size="16" />
-              {{ generateLabel() }}
-            </button>
           </div>
         </div>
 
@@ -497,8 +517,7 @@ function keySelectVisible(): boolean {
                   type="button"
                   class="st-segment-item"
                   :class="{ 'is-active': apiMode === mode }"
-                  :disabled="mode !== 'images'"
-                  :title="mode !== 'images' ? t('imageStudio.composer.interfaceModeUnavailable') : mode"
+                  :title="mode"
                   @click="setApiMode(mode as 'images' | 'responses' | 'chat')"
                 >
                   {{ mode }}
@@ -580,7 +599,7 @@ function keySelectVisible(): boolean {
 
           <button
             type="button"
-            class="st-btn st-btn-primary st-btn-lg hidden min-w-28 lg:inline-flex"
+            class="st-btn st-btn-primary st-btn-lg inline-flex min-w-28"
             :disabled="!canGenerate || submitting"
             data-testid="studio-generate"
             @click="triggerGenerate"
@@ -626,24 +645,25 @@ function keySelectVisible(): boolean {
   <!-- 侧边工作台 -->
   <div
     v-else
-    class="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-stone-200 bg-[var(--st-card)] shadow-sm dark:border-stone-800"
+    class="flex h-full min-h-[420px] flex-1 flex-col overflow-hidden rounded-lg border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900 lg:min-h-0"
     data-testid="studio-side-panel"
   >
     <div class="shrink-0 p-4 pb-3">
       <div class="flex items-center justify-between gap-3">
-        <h1 class="truncate text-xl font-semibold text-stone-900 dark:text-stone-100">
-          {{ t('imageStudio.title') }}
-        </h1>
+        <div class="min-w-0">
+          <h1 class="text-2xl font-semibold text-stone-950 dark:text-stone-100">
+            {{ t('imageStudio.title') }}
+          </h1>
+        </div>
         <div class="flex shrink-0 rounded-lg border border-stone-200 bg-stone-50 p-1 dark:border-stone-800 dark:bg-stone-900">
           <button
             type="button"
-            class="st-btn st-btn-sm"
-            :class="'st-btn-primary'"
+            class="st-btn st-btn-sm st-btn-primary"
             :aria-pressed="true"
             data-testid="studio-layout-side"
             @click="emit('update:layout', 'side')"
           >
-            <StudioIcon name="panel-left" :size="13" />
+            <StudioIcon name="panel-left" :size="14" />
             {{ t('imageStudio.layout.side') }}
           </button>
           <button
@@ -653,7 +673,7 @@ function keySelectVisible(): boolean {
             data-testid="studio-layout-bottom"
             @click="emit('update:layout', 'bottom')"
           >
-            <StudioIcon name="panel-bottom" :size="13" />
+            <StudioIcon name="panel-bottom" :size="14" />
             {{ t('imageStudio.layout.bottom') }}
           </button>
         </div>
@@ -667,40 +687,46 @@ function keySelectVisible(): boolean {
           <span class="text-sm font-medium">{{ t('imageStudio.prompt.label') }}</span>
           <button
             type="button"
-            class="st-btn st-btn-sm"
+            class="st-btn st-btn-sm shrink-0"
             :aria-label="t('imageStudio.promptDialog.expandAria')"
             @click="emit('open-prompt-editor')"
           >
-            <StudioIcon name="maximize-2" :size="13" />
+            <StudioIcon name="maximize-2" :size="14" />
             {{ t('imageStudio.promptDialog.expand') }}
           </button>
         </div>
         <div class="space-y-2 border-t border-stone-200 p-3 dark:border-stone-800">
-          <div class="flex flex-wrap gap-1.5">
+          <div class="flex flex-wrap gap-1">
             <button type="button" class="st-btn st-btn-sm" @click="pastePrompt">
-              <StudioIcon name="clipboard-paste" :size="13" />
+              <StudioIcon name="clipboard-paste" :size="14" />
               {{ t('imageStudio.composer.readClipboard') }}
             </button>
             <button type="button" class="st-btn st-btn-sm" @click="clearPrompt">
-              <StudioIcon name="trash-2" :size="13" />
+              <StudioIcon name="trash-2" :size="14" />
               {{ t('imageStudio.prompt.clear') }}
             </button>
-            <button type="button" class="st-btn st-btn-sm" @click="emit('ai-polish')">
-              <StudioIcon name="sparkles" :size="13" />
+            <button
+              type="button"
+              class="st-btn st-btn-sm"
+              data-testid="studio-ai-polish"
+              @click="emit('ai-polish')"
+            >
+              <StudioIcon name="sparkles" :size="14" />
               {{ t('imageStudio.composer.aiPolish') }}
             </button>
             <button type="button" class="st-btn st-btn-sm" @click="emit('open-prompt-library')">
-              <StudioIcon name="book-open" :size="13" />
+              <StudioIcon name="book-open" :size="14" />
               {{ t('imageStudio.composer.promptLibrary') }}
             </button>
             <button type="button" class="st-btn st-btn-sm" @click="emit('open-assets')">
-              <StudioIcon name="folder-plus" :size="13" />
+              <StudioIcon name="folder-plus" :size="14" />
               {{ t('imageStudio.composer.myAssets') }}
             </button>
           </div>
           <textarea
             :value="draft.prompt"
-            class="st-textarea h-40 w-full"
+            rows="6"
+            class="st-textarea !h-auto w-full"
             :placeholder="t('imageStudio.prompt.sidePlaceholder')"
             data-testid="studio-prompt-input-side"
             @input="setPrompt(($event.target as HTMLTextAreaElement).value)"
@@ -713,43 +739,41 @@ function keySelectVisible(): boolean {
       <section class="overflow-hidden rounded-lg border border-stone-200 bg-[var(--st-bg)] dark:border-stone-800">
         <div class="flex items-center gap-2 px-3 py-2">
           <span class="text-sm font-medium">{{ t('imageStudio.references.label') }}</span>
-          <span class="st-tag">{{ draft.inputImages.length }}</span>
+          <span class="st-tag m-0">{{ draft.inputImages.length }}</span>
         </div>
         <div class="space-y-2 border-t border-stone-200 p-3 dark:border-stone-800">
-          <div class="flex flex-wrap gap-1.5">
+          <div class="flex flex-wrap gap-1">
             <button type="button" class="st-btn st-btn-sm" @click="addReferencesFromClipboard">
-              <StudioIcon name="clipboard-paste" :size="13" />
+              <StudioIcon name="clipboard-paste" :size="14" />
               {{ t('imageStudio.composer.clipboard') }}
             </button>
             <button type="button" class="st-btn st-btn-sm" @click="openFilePicker">
-              <StudioIcon name="upload" :size="13" />
-              {{ t('imageStudio.references.add') }}
+              <StudioIcon name="upload" :size="14" />
+              {{ t('imageStudio.composer.uploadShort') }}
             </button>
             <button type="button" class="st-btn st-btn-sm" @click="emit('pick-gallery')">
-              <StudioIcon name="images" :size="13" />
+              <StudioIcon name="folder-plus" :size="14" />
               {{ t('imageStudio.composer.fromAssets') }}
             </button>
             <button type="button" class="st-btn st-btn-sm" @click="emit('open-prompt-library')">
-              <StudioIcon name="book-open" :size="13" />
+              <StudioIcon name="book-open" :size="14" />
               {{ t('imageStudio.composer.fromPromptLibrary') }}
             </button>
           </div>
           <div
             data-testid="studio-reference-dropzone"
-            class="flex min-h-24 cursor-pointer flex-wrap content-start gap-2 rounded-lg border border-dashed p-2 transition-colors"
+            class="flex min-h-24 w-full min-w-0 max-w-full gap-2 overflow-x-auto overflow-y-hidden rounded-lg border border-dashed p-2 transition-colors"
             :class="dragOver
               ? 'border-sky-400 bg-sky-50/60 dark:border-sky-500 dark:bg-sky-900/20'
               : 'border-stone-300 dark:border-stone-700'"
             @dragover.prevent="dragOver = true"
             @dragleave.prevent="dragOver = false"
             @drop.prevent="onDrop"
-            @click="openFilePicker"
           >
             <div
               v-for="(src, index) in draft.inputImages"
               :key="`side-${index}-${src.slice(0, 24)}`"
-              class="group relative size-16 shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800"
-              @click.stop
+              class="group relative size-20 shrink-0 overflow-hidden rounded-md border border-stone-200 dark:border-stone-800"
             >
               <img :src="src" alt="" class="size-full object-cover" />
               <button
@@ -763,7 +787,7 @@ function keySelectVisible(): boolean {
             </div>
             <div
               v-if="draft.inputImages.length === 0"
-              class="flex min-w-full items-center justify-center py-6 text-sm text-stone-500 dark:text-stone-400"
+              class="flex min-w-full items-center justify-center text-sm text-stone-500 dark:text-stone-400"
             >
               {{ t('imageStudio.references.none') }}
             </div>
@@ -772,53 +796,53 @@ function keySelectVisible(): boolean {
       </section>
 
       <!-- 模型 -->
-      <section class="relative rounded-lg border border-stone-200 bg-[var(--st-bg)] dark:border-stone-800">
-        <div class="px-3 py-2 text-sm font-medium">{{ t('imageStudio.model.label') }}</div>
+      <section class="rounded-lg border border-stone-200 bg-[var(--st-bg)] dark:border-stone-800">
+        <div class="px-3 py-2">
+          <span class="text-sm font-medium">{{ t('imageStudio.model.label') }}</span>
+        </div>
         <div class="space-y-2 border-t border-stone-200 p-3 dark:border-stone-800">
           <StudioModelPicker
             :model-value="draft.model"
             :models="pickerModels"
             :loading="loadingModels"
             :show-all-models="showAllModels"
-            compact
             @update:model-value="setModel"
             @update:show-all-models="showAllModels = $event"
-          />
-          <div v-if="keySelectVisible()" class="grid gap-1">
-            <span class="text-[11px] text-stone-500 dark:text-stone-400">
-              {{ t('imageStudio.key.label') }}
-              <span v-if="usableKeyCount === 0" class="text-red-500">（{{ t('imageStudio.emptyKeys.title') }}）</span>
-            </span>
-            <select
-              id="studio-key-select-side"
-              class="st-select !h-9 !rounded-lg !text-xs"
-              :value="selectedKeyId ?? ''"
-              :aria-label="t('imageStudio.key.label')"
-              @change="selectedKeyId = Number(($event.target as HTMLSelectElement).value) || null"
-            >
-              <option
-                v-for="opt in keyOptions"
-                :key="opt.value"
-                :value="opt.value"
-                :disabled="opt.disabled"
-              >
-                {{ opt.label }}
-              </option>
-            </select>
-          </div>
+          >
+            <template #footer>
+              <div v-if="keySelectVisible()" class="space-y-1">
+                <div class="text-[11px] text-stone-500 dark:text-stone-400">
+                  {{ t('imageStudio.key.label') }}
+                </div>
+                <select
+                  id="studio-key-select-side"
+                  class="h-8 w-full rounded-md border border-stone-200 bg-white px-2 text-xs text-stone-800 outline-none dark:border-stone-800 dark:bg-stone-950 dark:text-stone-200"
+                  :value="selectedKeyId ?? ''"
+                  :aria-label="t('imageStudio.key.label')"
+                  @change="selectedKeyId = Number(($event.target as HTMLSelectElement).value) || null"
+                >
+                  <option
+                    v-for="opt in keyOptions"
+                    :key="opt.value"
+                    :value="opt.value"
+                    :disabled="opt.disabled"
+                  >
+                    {{ opt.label }}
+                  </option>
+                </select>
+              </div>
+            </template>
+          </StudioModelPicker>
           <div class="flex items-center justify-between gap-3 pt-1">
-            <div class="text-xs text-stone-500 opacity-75 dark:text-stone-400">
-              {{ t('imageStudio.composer.interfaceMode') }}
-            </div>
-            <div class="st-segment w-40">
+            <div class="text-xs opacity-75">{{ t('imageStudio.composer.interfaceMode') }}</div>
+            <div class="st-segment" role="radiogroup" :aria-label="t('imageStudio.composer.interfaceMode')">
               <button
                 v-for="mode in ['images', 'responses', 'chat']"
                 :key="mode"
                 type="button"
-                class="st-segment-item"
+                class="st-segment-item !px-2"
                 :class="{ 'is-active': apiMode === mode }"
-                :disabled="mode !== 'images'"
-                :title="mode !== 'images' ? t('imageStudio.composer.interfaceModeUnavailable') : mode"
+                :title="mode"
                 @click="setApiMode(mode as 'images' | 'responses' | 'chat')"
               >
                 {{ mode }}
@@ -828,17 +852,21 @@ function keySelectVisible(): boolean {
         </div>
       </section>
 
-      <!-- 质量 -->
-      <section class="overflow-hidden rounded-lg border border-stone-200 bg-[var(--st-bg)] dark:border-stone-800">
-        <div class="px-3 py-2 text-sm font-medium">{{ t('imageStudio.specs.quality') }}</div>
-        <div class="border-t border-stone-200 p-3 dark:border-stone-800">
-          <div class="grid grid-cols-4 gap-2">
+      <div class="space-y-3">
+        <!-- 质量 -->
+        <div class="space-y-2.5">
+          <div class="text-xs font-medium text-stone-500 dark:text-stone-400">
+            {{ t('imageStudio.specs.quality') }}
+          </div>
+          <div class="grid grid-cols-4 gap-2.5">
             <button
               v-for="choice in qualityChoices"
               :key="choice.value"
               type="button"
-              class="st-btn h-9 justify-center !rounded-full text-xs"
-              :class="isQualityActive(choice.value, choice.tier) ? 'st-btn-primary' : ''"
+              class="h-9 cursor-pointer rounded-full border bg-transparent px-2 text-sm text-stone-800 transition hover:opacity-80 dark:text-stone-200"
+              :class="isQualityActive(choice.value, choice.tier)
+                ? 'border-stone-800 dark:border-stone-200'
+                : 'border-[#d6d3ca] dark:border-stone-700'"
               :data-testid="`studio-quality-${choice.value}`"
               @click="setQuality(choice.value, choice.tier)"
             >
@@ -846,101 +874,126 @@ function keySelectVisible(): boolean {
             </button>
           </div>
         </div>
-      </section>
 
-      <!-- 尺寸 -->
-      <section class="overflow-hidden rounded-lg border border-stone-200 bg-[var(--st-bg)] dark:border-stone-800">
-        <div class="px-3 py-2 text-sm font-medium">{{ t('imageStudio.specs.size') }}</div>
-        <div class="space-y-3 border-t border-stone-200 p-3 dark:border-stone-800">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-stone-500 dark:text-stone-400">
-              {{ t('imageStudio.specs.align16') }}
-            </span>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="align16"
-              class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors"
-              :class="align16 ? 'bg-stone-900 dark:bg-stone-100' : 'bg-stone-300 dark:bg-stone-700'"
-              @click="align16 = !align16"
-            >
-              <span
-                class="inline-block size-3 rounded-full bg-white transition-transform dark:bg-stone-900"
-                :class="align16 ? 'translate-x-3.5' : 'translate-x-0.5'"
-              ></span>
-            </button>
-          </div>
-          <div class="flex items-center gap-2">
-            <div class="flex h-9 flex-1 items-center gap-2 rounded-lg bg-stone-100 px-2 dark:bg-stone-900">
-              <span class="text-xs text-stone-500">W</span>
-              <span class="min-w-0 flex-1 truncate text-sm tabular-nums">
-                {{ sizeWidth || 'auto' }}
-              </span>
+        <!-- 尺寸 -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-3">
+            <div class="text-xs font-medium text-stone-500 dark:text-stone-400">
+              {{ t('imageStudio.specs.size') }}
             </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-medium text-stone-500 dark:text-stone-400">
+                {{ t('imageStudio.specs.align16') }}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                :aria-checked="align16"
+                :title="t('imageStudio.specs.align16')"
+                class="relative inline-flex h-4 w-7 shrink-0 cursor-pointer items-center rounded-full transition-colors"
+                :class="align16 ? 'bg-stone-900 dark:bg-stone-100' : 'bg-stone-300 dark:bg-stone-700'"
+                @click="align16 = !align16"
+              >
+                <span
+                  class="inline-block size-3 rounded-full bg-white transition-transform dark:bg-stone-900"
+                  :class="align16 ? 'translate-x-3.5' : 'translate-x-0.5'"
+                ></span>
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+            <label class="flex h-9 overflow-hidden rounded-xl bg-[#e7e5df] text-sm text-stone-800 dark:bg-stone-800 dark:text-stone-100">
+              <span class="grid w-9 shrink-0 place-items-center text-stone-500 dark:text-stone-400">W</span>
+              <input
+                readonly
+                :value="sizeWidth"
+                placeholder="auto"
+                aria-label="W"
+                class="min-w-0 flex-1 cursor-default bg-transparent px-2 outline-none"
+              />
+            </label>
             <button
               type="button"
-              class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-stone-500 transition hover:bg-stone-100 dark:hover:bg-stone-800"
+              class="cursor-pointer text-lg leading-none opacity-45 transition hover:opacity-80"
               :aria-label="t('imageStudio.specs.swapAspect')"
               :title="t('imageStudio.specs.swapAspect')"
               @click="swapAspect"
-            >
-              <StudioIcon name="arrow-up-down" :size="13" />
-            </button>
-            <div class="flex h-9 flex-1 items-center gap-2 rounded-lg bg-stone-100 px-2 dark:bg-stone-900">
-              <span class="text-xs text-stone-500">H</span>
-              <span class="min-w-0 flex-1 truncate text-sm tabular-nums">
-                {{ sizeHeight || 'auto' }}
-              </span>
-            </div>
+            >↔</button>
+            <label class="flex h-9 overflow-hidden rounded-xl bg-[#e7e5df] text-sm text-stone-800 dark:bg-stone-800 dark:text-stone-100">
+              <span class="grid w-9 shrink-0 place-items-center text-stone-500 dark:text-stone-400">H</span>
+              <input
+                readonly
+                :value="sizeHeight"
+                placeholder="auto"
+                aria-label="H"
+                class="min-w-0 flex-1 cursor-default bg-transparent px-2 outline-none"
+              />
+            </label>
           </div>
-          <div>
-            <div class="mb-1.5 text-xs text-stone-500 dark:text-stone-400">
-              {{ t('imageStudio.specs.aspectRatio') }}
-            </div>
-            <div class="grid grid-cols-4 gap-2">
-              <button
-                v-for="choice in aspectChoices"
-                :key="choice.value"
-                type="button"
-                class="st-btn h-9 justify-center !rounded-lg px-1 text-xs"
-                :class="sizeValue === choice.value ? 'st-btn-primary' : ''"
-                :data-testid="`studio-size-${choice.value}`"
-                @click="applySizeValue(choice.value)"
-              >
-                {{ choice.label }}
-              </button>
-            </div>
+        </div>
+
+        <!-- 宽高比 -->
+        <div class="space-y-2.5">
+          <div class="text-xs font-medium text-stone-500 dark:text-stone-400">
+            {{ t('imageStudio.specs.aspectRatio') }}
+          </div>
+          <div class="grid grid-cols-4 gap-2.5">
             <button
+              v-for="choice in aspectChoices"
+              :key="choice.value"
               type="button"
-              class="mt-2 flex h-8 w-full items-center justify-center rounded-md border border-dashed border-stone-300 text-xs text-stone-500 transition hover:border-stone-400 hover:text-stone-700 dark:border-stone-700 dark:text-stone-400"
-              :class="sizeValue === 'auto' ? 'border-stone-500 text-stone-800 dark:border-stone-400 dark:text-stone-100' : ''"
-              @click="applySizeValue('auto')"
+              class="flex h-[72px] cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border bg-transparent text-sm transition hover:opacity-80"
+              :class="sizeValue === choice.value
+                ? 'border-stone-800 text-stone-900 dark:border-stone-200 dark:text-stone-100'
+                : 'border-[#d6d3ca] text-stone-800 dark:border-stone-700 dark:text-stone-200'"
+              :data-testid="`studio-size-${choice.value}`"
+              @click="applySizeValue(choice.value)"
             >
-              auto
+              <span v-if="choice.boxW > 0" class="grid h-7 w-9 place-items-center">
+                <span
+                  class="border-2 border-stone-800 dark:border-stone-200"
+                  :style="{ width: `${choice.boxW}px`, height: `${choice.boxH}px` }"
+                ></span>
+              </span>
+              <span class="text-xs">{{ choice.label }}</span>
             </button>
           </div>
         </div>
-      </section>
 
-      <!-- 生成张数 -->
-      <section class="overflow-hidden rounded-lg border border-stone-200 bg-[var(--st-bg)] dark:border-stone-800">
-        <div class="px-3 py-2 text-sm font-medium">{{ t('imageStudio.specs.generationCount') }}</div>
-        <div class="border-t border-stone-200 p-3 dark:border-stone-800">
-          <div class="grid grid-cols-5 gap-2">
+        <!-- 生成张数 -->
+        <div class="space-y-2.5">
+          <div class="text-xs font-medium text-stone-500 dark:text-stone-400">
+            {{ t('imageStudio.specs.generationCount') }}
+          </div>
+          <div class="grid grid-cols-4 gap-2.5">
             <button
               v-for="n in 10"
               :key="n"
               type="button"
-              class="st-btn h-9 justify-center !rounded-lg text-xs"
-              :class="draft.count === n ? 'st-btn-primary' : ''"
+              class="h-9 cursor-pointer rounded-full border bg-transparent px-2 text-sm transition hover:opacity-80"
+              :class="draft.count === n
+                ? 'border-stone-800 text-stone-900 dark:border-stone-200 dark:text-stone-100'
+                : 'border-[#d6d3ca] text-stone-800 dark:border-stone-700 dark:text-stone-200'"
               :data-testid="`studio-count-${n}`"
               @click="setCount(n)"
             >
               {{ t('imageStudio.specs.countOption', { count: n }) }}
             </button>
+            <label class="col-span-2 flex h-9 overflow-hidden rounded-full border border-[#d6d3ca] text-sm text-stone-800 dark:border-stone-700 dark:text-stone-200">
+              <input
+                type="number"
+                min="1"
+                max="10"
+                class="min-w-0 flex-1 bg-transparent px-3 text-center text-stone-800 outline-none dark:text-stone-100"
+                :value="draft.count"
+                :aria-label="t('imageStudio.composer.count')"
+                data-testid="studio-count-input"
+                @change="onCountInput"
+              />
+            </label>
           </div>
         </div>
-      </section>
+      </div>
     </div>
 
     <div class="shrink-0 border-t border-stone-200 p-4 dark:border-stone-800">
@@ -952,7 +1005,7 @@ function keySelectVisible(): boolean {
         @click="triggerGenerate"
       >
         <StudioIcon name="sparkles" :size="16" />
-        {{ sideGenerateLabel() }}
+        {{ submitting ? t('imageStudio.actions.submitting') : t('imageStudio.actions.generateSide') }}
       </button>
     </div>
     <input
